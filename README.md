@@ -1,0 +1,40 @@
+# DSH Agent Workbench
+
+Open a native subagent conversation in the right sidebar while keeping its parent chat visible. The workbench shows the active parent's children, their status and latest output. Each local child has its own input, and the host delivers completed results to the original parent.
+
+[中文使用说明](README.zh.md)
+
+## Install
+
+The workbench was verified with DeepSeek Harness Desktop 0.2.2-rc.5. Download the workbench package and, for continuable external agents, the companion product-subagents package. [Releases](https://github.com/384403km/dsh-acp-workbench/releases)
+
+```powershell
+$workbench = (Resolve-Path .\dsh-plugin-agent-workbench-0.1.5.tgz).Path
+dsh plugin --profile desktop add "file:$workbench"
+
+# Optional companion for external agents
+$bridge = (Resolve-Path .\dsh-plugin-product-subagents-0.4.1-workbench.4.tgz).Path
+dsh plugin --profile desktop add "file:$bridge"
+```
+
+Check that the selected profile activates `dsh-plugin-agent-workbench` and, if installed, `dsh-plugin-product-subagents` in `dsh.profile.bundles`. Keep the host's native subagent UI active for sidebar conversations. Restart the profile after enabling the packages.
+
+## Use
+
+1. Delegate from the parent chat. For an external backend, check availability with `product_agents` and delegate with `product_delegate` and `background=true`.
+2. Click **工作台** at the top of the parent chat, then **打开** on the child. Send follow-ups in the child's right-sidebar input.
+3. Use **停止** for an individual child. Use **归档** to archive a finished conversation and **恢复** to return it to the list. **整页** opens the two-pane workbench.
+
+The [Chinese guide](README.zh.md#配置外部-acp-后端) includes a portable ACP configuration example. The companion package preserves the upstream MIT notice and includes direct session continuation plus the Windows multiline argument fix. [Upstream product-subagents](https://github.com/shaokeyibb/dsh-plugin-product-subagents)
+
+## Build
+
+Use Node.js 24 or later for the development tests.
+
+```sh
+npm ci
+npm run build
+npm test
+npm pack
+npm pack ./companion/product-subagents
+```

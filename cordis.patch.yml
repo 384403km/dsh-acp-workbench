@@ -1,0 +1,10 @@
+# Bundle patch for dsh-plugin-agent-workbench.
+#
+# The host half is a deliberate no-op: it registers no tools and widens no
+# Agent Preset tool surface. All behavior is the browser half, which composes
+# the existing ctx.sessions / ui-conversation factories and the host's
+# subagent catalog. Installing this bundle therefore cannot turn one visible
+# tool into seventy-eight.
+- insert:
+    - id: agent-workbench
+      name: 'dsh-plugin-agent-workbench'
