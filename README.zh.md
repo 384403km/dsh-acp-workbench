@@ -47,6 +47,19 @@ dsh plugin --profile desktop add "file:$bridge"
 
 以 `product_agents` 显示的后端为准。随附桥接包保留上游的 MIT 许可，包含直连续聊和 Windows 多行任务正文的转发修复。 [product-subagents 上游仓库](https://github.com/shaokeyibb/dsh-plugin-product-subagents)
 
+## 技能：什么时候派活（`acp`）
+
+`skills/acp/SKILL.md` 是这套工作台的决策层。它回答工具本身答不了的两个问题：什么时候该把活交给外部代理而不是自己干，什么时候该开四路验收。触发条件、硬阈值、不派红线、工人挂了的退路，全部写成具体条件，不是能力介绍。
+
+装成本地 DSH 技能：
+
+```powershell
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.dsh\skills\acp" | Out-Null
+Copy-Item .\skills\acp\SKILL.md "$env:USERPROFILE\.dsh\skills\acp\SKILL.md"
+```
+
+验收相关命令假定 `acp\` 工具链（`verify.py`、`archive.py`、`check_ledger.py`、`run_round.py`）位于工作区。换机器跑四路验收时，改技能开头那一行工作区路径。
+
 ## 构建与验证
 
 开发测试使用 Node.js 24 或更高版本。

@@ -27,6 +27,19 @@ Check that the selected profile activates `dsh-plugin-agent-workbench` and, if i
 
 The [Chinese guide](README.zh.md#配置外部-acp-后端) includes a portable ACP configuration example. The companion package preserves the upstream MIT notice and includes direct session continuation plus the Windows multiline argument fix. [Upstream product-subagents](https://github.com/shaokeyibb/dsh-plugin-product-subagents)
 
+## Skill: when to delegate (`acp`)
+
+`skills/acp/SKILL.md` is the decision layer for this workbench. It answers two questions the tools cannot answer for themselves: when to hand work to an external agent instead of doing it inline, and when to run a four-way acceptance round. Triggers, hard thresholds, refusal rules and fallbacks are written as concrete conditions, not as capability descriptions.
+
+Install it as a local DSH skill:
+
+```powershell
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.dsh\skills\acp" | Out-Null
+Copy-Item .\skills\acp\SKILL.md "$env:USERPROFILE\.dsh\skills\acp\SKILL.md"
+```
+
+The round commands assume the acceptance toolchain (`verify.py`, `archive.py`, `check_ledger.py`, `run_round.py`) sits in an `acp\` directory inside the workspace. Change the one workspace path at the top of the skill when running it elsewhere.
+
 ## Build
 
 Use Node.js 24 or later for the development tests.
