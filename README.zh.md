@@ -60,6 +60,10 @@ Copy-Item .\skills\acp\SKILL.md "$env:USERPROFILE\.dsh\skills\acp\SKILL.md"
 
 验收相关命令假定 `acp\` 工具链（`verify.py`、`archive.py`、`check_ledger.py`、`run_round.py`）位于工作区。换机器跑四路验收时，改技能开头那一行工作区路径。
 
+## 实践项目
+
+[《ECHO / 回声》同题实践](examples/echo/) 收录两个独立可玩的解谜游戏。A 组使用 DSH 原生子代理，B 组使用 DSH 原生子代理与 ACP 外援。实践目录包含两版源码、可重复运行的通关测试和复做指南。
+
 ## 构建与验证
 
 开发测试使用 Node.js 24 或更高版本。

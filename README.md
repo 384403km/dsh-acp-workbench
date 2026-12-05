@@ -40,6 +40,10 @@ Copy-Item .\skills\acp\SKILL.md "$env:USERPROFILE\.dsh\skills\acp\SKILL.md"
 
 The round commands assume the acceptance toolchain (`verify.py`, `archive.py`, `check_ledger.py`, `run_round.py`) sits in an `acp\` directory inside the workspace. Change the one workspace path at the top of the skill when running it elsewhere.
 
+## Practice projects
+
+[ECHO / 回声](examples/echo/) pairs two independently playable puzzle games built from the same brief. Group A used DSH native agents. Group B combined DSH native agents with ACP workers. The case study includes source, deterministic level tests, and a guide to repeating the comparison.
+
 ## Build
 
 Use Node.js 24 or later for the development tests.

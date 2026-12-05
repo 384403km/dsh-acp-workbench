@@ -1,0 +1,547 @@
+/* ==========================================================================
+   ECHO / 回声 —— 全站样式
+   近黑底 + 极细霓虹线；只用系统字体，无任何外部字体/图片资源。
+   游戏画面由引擎绘制在 canvas 上，这里只负责舞台、HUD 与覆盖层。
+   ========================================================================== */
+
+:root {
+  --bg: #07080d;
+  --bg-soft: #0b0d15;
+  --ink: #e9edf5;
+  --ink-dim: #8f99ad;
+  --ink-faint: #4d566b;
+  --cyan: #5ff7e0;
+  --magenta: #ff5bd1;
+  --amber: #ffb457;
+  --line: rgba(95, 247, 224, 0.22);
+  --line-soft: rgba(160, 178, 205, 0.13);
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas, monospace;
+  --font-sans: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+html {
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  letter-spacing: 0.06em;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#root {
+  position: relative;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+/* ------------------------------------------------------------------ 舞台 */
+
+.echo-stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(120% 120% at 50% 42%, var(--bg-soft) 0%, var(--bg) 68%);
+}
+
+/* 极淡的画面内框，避免满屏 canvas 贴边 */
+.echo-stage::after {
+  content: "";
+  position: absolute;
+  inset: 12px;
+  border: 1px solid rgba(233, 237, 245, 0.05);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.echo-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  outline: none;
+}
+
+/* ------------------------------------------------------------------- HUD */
+
+.hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--font-sans);
+}
+
+/* HUD 压过覆盖层的幕布：结算页仍能看见关卡与统计 */
+.hud-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 25;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 26px 32px 0;
+  transition: opacity 200ms ease;
+}
+
+.hud[data-phase="levelClear"] .hud-top,
+.hud[data-phase="levelFail"] .hud-top {
+  opacity: 0.72;
+}
+
+.hud-id {
+  min-width: 0;
+}
+
+.hud-idx {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.34em;
+  color: var(--ink-faint);
+}
+
+.hud-name {
+  margin: 8px 0 0;
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0.24em;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-hint {
+  margin: 7px 0 0;
+  max-width: min(460px, 46vw);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--ink-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-stats {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: nowrap;
+  padding-top: 2px;
+}
+
+.hud-rule {
+  display: block;
+  width: 1px;
+  height: 16px;
+  background: var(--line-soft);
+}
+
+.stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.stat-label {
+  font-size: 10px;
+  letter-spacing: 0.3em;
+  color: var(--ink-faint);
+}
+
+.stat-value {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.loop {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.loop-ring {
+  display: block;
+  width: 40px;
+  height: 40px;
+}
+
+.loop-track,
+.loop-fill {
+  fill: none;
+  stroke-width: 1.4;
+}
+
+.loop-track {
+  stroke: rgba(160, 178, 205, 0.16);
+}
+
+.loop-fill {
+  stroke: var(--cyan);
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: stroke-dasharray 90ms linear, stroke 180ms linear;
+  filter: drop-shadow(0 0 3px rgba(95, 247, 224, 0.5));
+}
+
+.loop[data-urgent="true"] .loop-fill {
+  stroke: var(--amber);
+  filter: drop-shadow(0 0 4px rgba(255, 180, 87, 0.55));
+}
+
+.loop-num {
+  min-width: 2.4em;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-time {
+  gap: 8px;
+}
+
+/* 右下静音 */
+.mute {
+  position: absolute;
+  right: 32px;
+  bottom: 28px;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 13px 9px 11px;
+  background: rgba(7, 8, 13, 0.55);
+  border: 1px solid var(--line-soft);
+  border-radius: 2px;
+  color: var(--ink-dim);
+  font-size: 11px;
+  letter-spacing: 0.24em;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
+}
+
+.mute:hover {
+  border-color: var(--line);
+  color: var(--ink);
+  background: rgba(95, 247, 224, 0.05);
+}
+
+.mute:active {
+  transform: translateY(1px);
+}
+
+.mute-key {
+  padding: 3px 6px 2px;
+  border-color: rgba(160, 178, 205, 0.2);
+  color: var(--ink-faint);
+}
+
+.mute-label {
+  min-width: 2em;
+}
+
+.mute-dot {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 9px rgba(95, 247, 224, 0.85);
+  transition: background 160ms ease, box-shadow 160ms ease;
+}
+
+.mute[data-muted="true"] {
+  color: var(--ink-faint);
+}
+
+.mute[data-muted="true"] .mute-dot {
+  background: var(--magenta);
+  box-shadow: 0 0 9px rgba(255, 91, 209, 0.7);
+}
+
+/* --------------------------------------------------------------- 覆盖层 */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: radial-gradient(120% 85% at 50% 44%, rgba(7, 8, 13, 0.5) 0%, rgba(7, 8, 13, 0.9) 64%, #07080d 100%);
+  will-change: opacity;
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes overlay-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+
+.overlay[data-leaving="false"] {
+  animation: overlay-in 170ms ease-out both;
+}
+
+.overlay[data-leaving="true"] {
+  animation: overlay-out 150ms ease-in both;
+  pointer-events: none;
+}
+
+.ov-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: min(680px, 84vw);
+  padding: 0 16px;
+  text-align: center;
+}
+
+.ov-kicker {
+  margin: 0 0 16px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.42em;
+  color: var(--ink-faint);
+}
+
+.ov-title {
+  margin: 0;
+  font-size: clamp(22px, 3.4vw, 32px);
+  font-weight: 300;
+  letter-spacing: 0.24em;
+  color: var(--ink);
+}
+
+.ov-detail {
+  margin: 15px 0 0;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  color: var(--ink-dim);
+}
+
+/* 标题 */
+
+.title-lockup {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+  margin: 0;
+  font-weight: 300;
+}
+
+.title-en {
+  font-family: var(--font-mono);
+  font-size: clamp(44px, 8.4vw, 92px);
+  line-height: 1;
+  letter-spacing: 0.3em;
+  color: var(--ink);
+  text-shadow: 0 0 44px rgba(95, 247, 224, 0.26);
+}
+
+.title-sep {
+  font-family: var(--font-mono);
+  font-size: clamp(20px, 3vw, 34px);
+  font-weight: 200;
+  color: var(--cyan);
+  opacity: 0.72;
+}
+
+.title-zh {
+  font-size: clamp(20px, 3vw, 34px);
+  letter-spacing: 0.5em;
+  color: var(--cyan);
+  text-shadow: 0 0 32px rgba(95, 247, 224, 0.32);
+}
+
+.title-sub {
+  margin: 26px 0 0;
+  font-size: 13px;
+  letter-spacing: 0.28em;
+  color: var(--ink-dim);
+}
+
+/* 按钮 / 键帽 */
+
+.cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 38px;
+  padding: 13px 30px;
+  background: rgba(95, 247, 224, 0.04);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  color: var(--ink);
+  font-size: 12px;
+  letter-spacing: 0.3em;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color 160ms ease, border-color 160ms ease, background 160ms ease, box-shadow 160ms ease;
+}
+
+.cta:hover {
+  color: #ffffff;
+  border-color: var(--cyan);
+  background: rgba(95, 247, 224, 0.09);
+  box-shadow: 0 0 24px rgba(95, 247, 224, 0.16), inset 0 0 18px rgba(95, 247, 224, 0.07);
+}
+
+.cta:active {
+  transform: translateY(1px);
+}
+
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px 3px;
+  border: 1px solid var(--line-soft);
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: 0.18em;
+  color: var(--ink-dim);
+  text-transform: uppercase;
+}
+
+.cta .kbd {
+  color: var(--cyan);
+  border-color: rgba(95, 247, 224, 0.3);
+}
+
+.ov-keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px 30px;
+  margin: 34px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: var(--ink-faint);
+}
+
+.ov-keys li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 结算 */
+
+.rank {
+  margin: 4px 0 0;
+  font-family: var(--font-mono);
+  font-size: clamp(28px, 5vw, 48px);
+  line-height: 1;
+  letter-spacing: 0.24em;
+  color: var(--cyan);
+  text-shadow: 0 0 34px rgba(95, 247, 224, 0.55);
+}
+
+/* --------------------------------------------------------------- 小屏适配 */
+
+@media (max-width: 760px) {
+  .hud-top {
+    flex-direction: column;
+    gap: 10px;
+    padding: 18px 18px 0;
+  }
+
+  .hud-hint {
+    display: none;
+  }
+
+  .hud-stats {
+    gap: 12px;
+  }
+
+  .loop-ring {
+    width: 32px;
+    height: 32px;
+  }
+
+  .mute {
+    right: 16px;
+    bottom: 16px;
+  }
+
+  .title-sub {
+    letter-spacing: 0.16em;
+    font-size: 12px;
+  }
+
+  .ov-keys {
+    gap: 10px 18px;
+  }
+
+  .echo-stage::after {
+    inset: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay[data-leaving="false"],
+  .overlay[data-leaving="true"] {
+    animation-duration: 1ms;
+  }
+
+  .loop-fill {
+    transition: none;
+  }
+}
