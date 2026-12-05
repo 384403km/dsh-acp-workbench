@@ -62,7 +62,8 @@ Copy-Item .\skills\acp\SKILL.md "$env:USERPROFILE\.dsh\skills\acp\SKILL.md"
 
 ## 实践项目
 
-[《ECHO / 回声》同题实践](examples/echo/) 收录两个独立可玩的解谜游戏。A 组使用 DSH 原生子代理，B 组使用 DSH 原生子代理与 ACP 外援。实践目录包含两版源码、可重复运行的通关测试和复做指南。
+- [《ECHO / 回声》同题实践](examples/echo/) 以 DSH 原生和 DSH + ACP 为主对照，收录 Codex C、D 两组的脉冲与网格解谜版本作为衍生产物。
+- [Lumina 实时光学实验室](examples/lumina/) 收录两版衍生产物，可以动手比较棱镜色散、透镜聚焦、光纤导光和不同的测量工具。
 
 ## 构建与验证
 

@@ -42,7 +42,8 @@ The round commands assume the acceptance toolchain (`verify.py`, `archive.py`, `
 
 ## Practice projects
 
-[ECHO / 回声](examples/echo/) pairs two independently playable puzzle games built from the same brief. Group A used DSH native agents. Group B combined DSH native agents with ACP workers. The case study includes source, deterministic level tests, and a guide to repeating the comparison.
+- [ECHO / 回声](examples/echo/) compares a DSH native run and a DSH + ACP run. Two additional Codex versions explore pulse timing and grid-based puzzles.
+- [Lumina optics lab](examples/lumina/) is a related experiment with two standalone implementations. Compare prism dispersion, lenses, waveguides, and measurement tools side by side.
 
 ## Build
 
