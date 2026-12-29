@@ -11,8 +11,8 @@ import { dirname, join } from 'node:path'
  * payloads are empty in the durable log and the relay model may strip the
  * marker line).
  *
- * Writes are small and atomic (temp file + rename). Stale entries (a deleted
- * child) are harmless: reconnection falls back to a fresh product session.
+ * Writes are small and atomic (temp file + rename). A corrupt index is not a
+ * source of session identities; recovery may still use the session log.
  */
 const DEFAULT_PATH = join(homedir(), '.dsh', 'product-subagents-registry.json')
 
@@ -23,10 +23,14 @@ export function createRegistry(path = DEFAULT_PATH) {
     if (cache !== undefined) return cache
     try {
       const raw = readFileSync(path, 'utf8')
-      cache = JSON.parse(raw)
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        cache = Object.assign(Object.create(null), parsed)
+      }
     } catch {
-      cache = {}
+      // Missing or unreadable: use the log fallback.
     }
+    cache ??= Object.create(null)
     return cache
   }
 

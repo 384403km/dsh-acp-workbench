@@ -133,9 +133,9 @@ export function apply(ctx, config = {}) {
         depthLimit: false,
       },
       async start(request) {
-        const cwd = parentCwd(request.parent)
+        const cwd = request.cwd || parentCwd(request.parent)
         const task = taskText(request)
-        const remote = await bridge.create(cwd)
+        const remote = await bridge.create(cwd, request.signal)
         try {
           const out = await bridge.submit(remote, task, request.signal, cwd, request.productSettings)
           const id = `${providerName}-${Date.now().toString(36)}-${++seq}`
@@ -156,10 +156,10 @@ export function apply(ctx, config = {}) {
         }
       },
       async prepareContinuable(request) {
-        const cwd = parentCwd(request.parent)
-        const remote = await bridge.create(cwd)
+        const cwd = request.cwd || parentCwd(request.parent)
+        const remote = await bridge.create(cwd, request.signal)
         const relay = pendingRelays.get(request.sessionId)
-        const record = { product: providerName, bridge, remote, ...relay }
+        const record = { product: providerName, bridge, remote, cwd, ...relay }
         if (managedActivations) {
           record.settings ??= { permissionMode: 'readonly' }
           registry.set(request.sessionId, {

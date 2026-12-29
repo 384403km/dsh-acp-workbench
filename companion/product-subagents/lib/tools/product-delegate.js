@@ -27,7 +27,7 @@ export function registerProductDelegate(ctx, deps) {
       role: {
         type: 'string',
         enum: roleIds.length ? roleIds : ['general'],
-        description: 'Role from the declarative role library (product_roles lists them). Defaults to "general" (full product permissions, may delegate).',
+        description: 'Role from the declarative role library (product_roles lists them). Defaults to "general"; check product_roles for its configured permissions.',
       },
       provider: {
         type: 'string',
@@ -58,8 +58,8 @@ export function registerProductDelegate(ctx, deps) {
     },
     async execute(args, exec) {
       const parent = exec.agent
-      const role = roles.get(args.role || 'general')
-      if (!role) throw new Error(`product_delegate: unknown role "${args.role}" and no general fallback`)
+      const role = roles.get(args.role ?? 'general')
+      if (!role) throw new Error(`product_delegate: unknown role "${args.role}" — check product_roles`)
       const provider = args.provider || role.provider
       if (!provider) throw new Error(`product_delegate: no provider — pass provider or set it on role "${role.id}"`)
       const detected = availability[provider]
@@ -72,12 +72,13 @@ export function registerProductDelegate(ctx, deps) {
       // binding) may never grant a descendant MORE permission than it has
       // itself — otherwise a read-only child could escape its restriction by
       // spawning a full-permission grandchild. `readonly < default < full`.
-      const callerRecord = parent ? bindings.get(parent.session.id) : undefined
+      const callerId = parent?.session?.id
+      const caller = callerId && (bindings.get(callerId) ?? registry?.get(callerId))
       const requestedRank = PERM_RANK[role.permissionMode] ?? 1
-      const callerSettings = callerRecord?.settings ?? registry?.get(parent?.session?.id)?.settings
-      if (callerRecord || callerSettings) {
-        const callerMode = callerSettings?.permissionMode
-        const callerRank = callerMode === undefined ? 1 : (PERM_RANK[callerMode] ?? 1)
+      if (caller) {
+        if (caller.allowDelegation !== true) throw new Error('product_delegate: this role may not delegate')
+        const callerMode = caller.settings?.permissionMode
+        const callerRank = Object.hasOwn(PERM_RANK, callerMode) ? PERM_RANK[callerMode] : 0
         if (requestedRank > callerRank) {
           throw new Error(
             `product_delegate: permission escalation blocked — this subagent's permissionMode is "${callerMode || 'default'}" and cannot spawn a "${role.permissionMode}" descendant. The delegating parent must grant the needed permission in the first place.`,
@@ -92,7 +93,7 @@ export function registerProductDelegate(ctx, deps) {
       const task = role.instructions ? `${role.instructions}\n\n${args.task}` : args.task
       if (args.background === false) {
         const cwd = parentCwd(parent)
-        const remote = await bridge.create(cwd)
+        const remote = await bridge.create(cwd, exec.signal)
         try {
           const out = await bridge.submit(remote, task, exec.signal, cwd, settings)
           await bridge.dispose(remote).catch(() => {})
@@ -146,7 +147,10 @@ export function registerProductDelegate(ctx, deps) {
       })
       state.activeChildren += 1
       const record = bindings.get(start.childId)
-      if (record) record.settings = settings
+      if (record) {
+        record.settings = settings
+        record.allowDelegation = role.allowDelegation
+      }
       return { childId: start.childId, role: role.id, permissionMode: role.permissionMode }
     },
   }))

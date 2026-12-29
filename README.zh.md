@@ -4,14 +4,14 @@
 
 ## 安装
 
-工作台已在 DSH Desktop 0.2.2-rc.5 验证。下载工作台安装包。需要调度可续聊的外部代理时，也下载同一版的 product-subagents 桥接包。 [Releases](https://github.com/384403km/dsh-acp-workbench/releases)
+本项目先前在 DSH Desktop 0.2.2-rc.5 上验证过。0.1.6 的回归使用隔离的浏览器宿主和本地协议对端，不代表已接入你的在线模型。下载工作台安装包。需要外部代理时，再下载同一版本发布页的桥接包。 [Releases](https://github.com/384403km/dsh-acp-workbench/releases)
 
 ```powershell
-$workbench = (Resolve-Path .\dsh-plugin-agent-workbench-0.1.5.tgz).Path
+$workbench = (Resolve-Path .\dsh-plugin-agent-workbench-0.1.6.tgz).Path
 dsh plugin --profile desktop add "file:$workbench"
 
 # 使用外部代理时安装桥接包
-$bridge = (Resolve-Path .\dsh-plugin-product-subagents-0.4.1-workbench.4.tgz).Path
+$bridge = (Resolve-Path .\dsh-plugin-product-subagents-0.4.1-workbench.5.tgz).Path
 dsh plugin --profile desktop add "file:$bridge"
 ```
 
@@ -19,7 +19,7 @@ dsh plugin --profile desktop add "file:$bridge"
 
 ## 使用
 
-1. 在主聊天里派工。外部后端可先用 `product_agents` 查看可用性，再用 `product_delegate` 并传 `background=true`。
+1. 在主聊天里派工。外部后端可先用 `product_agents` 查看可用性，再调用 `product_delegate`，传入可用的 `provider`、相应角色和 `background=true`。例如只读查看项目时使用 `provider=codex role=explore`。
 2. 点主聊天顶部「工作台」，再点对应子会话的「打开」。在右栏输入框直接追问，沿用原子会话的上下文。运行时可用宿主提供的排队或插入操作。
 3. 「停止」中断当前子会话。「归档」收起旧会话，「恢复」可以重新显示。「整页」可以并排查看两个子会话。
 
@@ -45,7 +45,9 @@ dsh plugin --profile desktop add "file:$bridge"
         args: [acp]
 ```
 
-以 `product_agents` 显示的后端为准。随附桥接包保留上游的 MIT 许可，包含直连续聊和 Windows 多行任务正文的转发修复。 [product-subagents 上游仓库](https://github.com/shaokeyibb/dsh-plugin-product-subagents)
+`product_agents` 只检查可执行文件和本地授权线索，不会替你向服务商发起请求。通用 ACP 会拒绝交互式授权请求，实际可访问范围取决于所选 CLI 的配置。`providers.<名称>.timeoutMs` 控制启动或单次任务期限（默认 300000 毫秒），不同于空闲回收时间 `idleTimeoutMs`。只有后端支持 `session/resume` 或 `session/load` 才能在进程中断后继续原会话。超时不会自动重发任务。
+
+自定义 Codex 或 Claude CLI 包装器要从标准输入读取任务，不能只读命令行位置参数。工作台在浏览器拒绝存储时仍可临时归档，但不会宣称已经持久保存。随附桥接包保留上游的 MIT 许可，包含直连续聊和 Windows 多行任务正文的转发修复。 [product-subagents 上游仓库](https://github.com/shaokeyibb/dsh-plugin-product-subagents)
 
 ## 技能：什么时候派活（`acp`）
 
@@ -58,7 +60,7 @@ New-Item -ItemType Directory -Force "$env:USERPROFILE\.dsh\skills\acp" | Out-Nul
 Copy-Item .\skills\acp\SKILL.md "$env:USERPROFILE\.dsh\skills\acp\SKILL.md"
 ```
 
-验收相关命令假定 `acp\` 工具链（`verify.py`、`archive.py`、`check_ledger.py`、`run_round.py`）位于工作区。换机器跑四路验收时，改技能开头那一行工作区路径。
+验收相关命令假定 `acp\` 工具链（`verify.py`、`archive.py`、`check_ledger.py`、`run_round.py`）位于工作区。这些外部脚本不随插件分发；没有它们时仍可正常派活和使用下方测试。
 
 ## 实践项目
 
@@ -73,6 +75,23 @@ Copy-Item .\skills\acp\SKILL.md "$env:USERPROFILE\.dsh\skills\acp\SKILL.md"
 npm ci
 npm run build
 npm test
+npm run test:companion
 npm pack
 npm pack ./companion/product-subagents
+```
+
+浏览器回归单独运行。装好 Chromium（或把 `CHROMIUM_PATH` 指向现有浏览器）后，执行 `npm run test:browser`。它只加载本地编译好的工作台，测试聊天、停止、重试、归档与窗口缩放，不调用真实账号。示例项目在各自目录独立安装依赖；在仓库根目录用 PowerShell 7 执行：
+
+```powershell
+# Skip this installation if CHROMIUM_PATH is set.
+npx playwright install chromium --only-shell
+npm run test:browser
+Get-ChildItem examples/echo,examples/lumina -Directory | ForEach-Object {
+    if (Test-Path (Join-Path $_.FullName 'package-lock.json')) {
+        Push-Location $_.FullName
+        try { npm ci && npm test && npm run build; if ($LASTEXITCODE) { throw "Example failed" } }
+        finally { Pop-Location }
+    }
+}
+npm run test:examples
 ```

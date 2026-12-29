@@ -222,3 +222,29 @@ test('role, backend, latest output, and archive copy derive from published facts
   assert.match(archiveConfirmText('Agent 7', false), /不再出现在常用列表/)
 })
 
+test('foldTranscript keeps the exact logical length and truncation flag at the pruning boundary', () => {
+  const entries = Array.from({ length: 21 }, (_, seq) => ({
+    type: 'event', event: { type: 'user/message', seq, time: seq, data: {
+      id: `u-${seq}`, role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: `msg-${seq}` }],
+    } },
+  }))
+  const folded = foldTranscript(entries, { limit: 10 })
+  assert.deepEqual({
+    total: folded.total, truncated: folded.truncated, count: folded.nodes.length, first: folded.nodes[0].text,
+  }, { total: 21, truncated: true, count: 10, first: 'msg-11' })
+})
+
+test('final messages replace live chunks without corrupting the retained total', () => {
+  const entries = Array.from({ length: 9 }, (_, i) => ({
+    type: 'user/message', data: { content: [{ type: 'text', text: String(i) }] },
+  }))
+  const live = text => ({ type: 'transient', event: { type: 'assistant/live-chunk',
+    data: { attemptId: 'current', chunk: { type: 'text-delta', text } } } })
+  entries.push(live('a'), live('b'))
+  assert.equal(foldTranscript(entries, { limit: 3 }).total, 10)
+  entries.push({ type: 'assistant/message', data: { message: { content: [{ type: 'file' }] } } })
+  const result = foldTranscript(entries, { limit: 3 })
+  assert.equal(result.total, 10)
+  assert.deepEqual(result.nodes.map(node => node.kind), ['user', 'user', 'assistant'])
+  assert.equal(result.nodes[2].files, 1)
+})

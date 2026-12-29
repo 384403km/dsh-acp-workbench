@@ -1,13 +1,48 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { stripUndefined } from '../lossless.js'
-import { findChildEntry, listDirectChildren } from '../children.js'
+import { withDeadline } from '../deadline.js'
+import { findChildEntry, listDirectChildren, readChildSnapshot } from '../children.js'
+
+// Subscribe before listing: the child can finish while the async catalog
+// lookup is pending. Never release an event's contents before confirming it is
+// a direct child of this caller, even on a host without scoped notifications.
+async function waitForChild(ctx, parentId, childId, signal, timeoutMs) {
+  if (signal?.aborted) return { status: 'aborted' }
+  let complete
+  let ended
+  const done = new Promise(resolve => { complete = resolve })
+  const off = ctx.on('subagent/end', info => {
+    if (info?.id !== childId || (info.parentSessionId && info.parentSessionId !== parentId)) return
+    ended ??= info
+    complete()
+  })
+  try {
+    return await withDeadline(signal, timeoutMs, async pending => {
+      const children = await listDirectChildren(ctx.subagents, parentId, pending).catch(() => [])
+      pending.throwIfAborted()
+      const child = findChildEntry(children, childId)
+      if (!child) return { status: 'unknown' }
+      if (!ended && child.activity !== 'inactive') await done
+      pending.throwIfAborted()
+      const info = ended
+      const session = await readChildSnapshot(ctx, childId, pending)
+      return { status: info ? 'completed' : 'ready', info, session }
+    })
+  } catch (error) {
+    if (error.name === 'AbortError') return { status: 'aborted' }
+    if (error.name === 'TimeoutError') return { status: 'timeout' }
+    throw error
+  } finally {
+    off()
+  }
+}
 
 /**
  * Wait tool: attach to a continuable child and block until it settles,
  * returning its final answer. Event-driven (subagent/end), never polling.
  */
 export function registerProductWait(ctx, deps) {
-  const { bindings, foldProgress, foldTrace } = deps
+  const { bindings, registry, foldProgress, foldTrace } = deps
   ctx.tools.register(defineTool({
     name: 'product_wait',
     description: 'Block until the given product subagent finishes (or the timeout elapses), then return its final answer, stop reason, and latest trace. Attaches to a background subagent id returned by product_delegate — no polling needed. Returns immediately with status "ready" when the child already settled, and "timeout"/"aborted" otherwise.',
@@ -22,66 +57,25 @@ export function registerProductWait(ctx, deps) {
     async execute(args, exec) {
       const childId = args.subagent_id
       const timeoutMs = Math.min(Math.max(Number(args.timeout_ms) || 300000, 1000), 600000)
-      const parent = exec.agent
-      const sessionSvc = ctx.get('sessions')
-
-      let activity = 'unknown'
-      try {
-        const children = await listDirectChildren(ctx.subagents, parent.session.id, exec.signal)
-        const me = findChildEntry(children, childId)
-        activity = me ? me.activity : 'unknown'
-      } catch {
-        activity = 'unknown'
+      const outcome = await waitForChild(ctx, exec.agent.session.id, childId, exec.signal, timeoutMs)
+      if (outcome.status !== 'ready' && outcome.status !== 'completed') {
+        return { childId, status: outcome.status }
       }
-
-      let outcome
-      if (activity === 'unknown') {
-        outcome = { status: 'unknown', note: 'no such subagent under this parent (or listing unavailable)' }
-      } else if (activity === 'inactive') {
-        // already settled: report immediately
-        outcome = { status: 'ready' }
-      } else {
-        // live: await the child's next settlement (subagent/end is scoped to
-        // the delegating parent, so only this parent's children match)
-        outcome = await new Promise((resolve) => {
-          let done = false
-          const finish = (value) => { if (done) return; done = true; off(); clearTimeout(timer); resolve(value) }
-          const off = ctx.on('subagent/end', (info) => {
-            if (info && info.id === childId) finish({ status: 'completed', info })
-          })
-          const timer = setTimeout(() => finish({ status: 'timeout' }), timeoutMs)
-          if (exec.signal && exec.signal.aborted) finish({ status: 'aborted' })
-          else if (exec.signal && typeof exec.signal.addEventListener === 'function') {
-            exec.signal.addEventListener('abort', () => finish({ status: 'aborted' }), { once: true })
-          }
-        })
-      }
-
-      let session = activity === 'unknown' ? undefined : sessionSvc?.get(childId)
-      const query = ctx.get('sessionQuery')
-      if (!session && outcome.status === 'ready' && query) {
-        let observation
-        try {
-          observation = await query.observeSession(childId, { signal: exec.signal })
-          session = { events: observation.events }
-        } catch {
-          // The catalog can outlive the child log.
-        } finally {
-          observation?.[Symbol.dispose]()
-        }
-      }
-      const fold = session ? foldProgress(session) : null
-      const lastAssistant = outcome.info && outcome.info.lastAssistantMessage
-      const answer = lastAssistant
-        ? lastAssistant.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')
-        : (fold ? fold.lastAnswer : undefined)
+      const session = outcome.session
+      // Waiting promises the entire answer, not the 300-character progress preview.
+      const fold = session ? foldProgress(session, Infinity) : null
+      const blocks = outcome.info?.lastAssistantMessage
+      const answer = Array.isArray(blocks)
+        ? blocks.filter(b => b?.type === 'text' && typeof b.text === 'string').map(b => b.text).join('\n')
+        : undefined
+      const record = bindings.get(childId) ?? registry?.get(childId)
       return stripUndefined({
         childId,
         status: outcome.status,
-        stopReason: outcome.info ? outcome.info.stopReason : undefined,
-        answer: answer || undefined,
-        pinnedProduct: fold ? fold.product : undefined,
-        remoteSessionId: fold ? fold.remoteSessionId : undefined,
+        stopReason: outcome.info?.stopReason ?? fold?.stopReason,
+        answer: answer || fold?.lastAnswer,
+        pinnedProduct: record?.product ?? fold?.product,
+        remoteSessionId: record?.remote?.sessionId ?? record?.remote?.threadId ?? record?.remoteId ?? fold?.remoteSessionId,
         trace: fold ? foldTrace(session) : undefined,
       })
     },

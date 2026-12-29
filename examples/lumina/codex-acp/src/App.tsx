@@ -140,21 +140,27 @@ export default function App() {
   useEffect(() => {
     function keys(event: KeyboardEvent) {
       const target = event.target
-      if (target instanceof HTMLElement && (target.matches('input, textarea, select') || target.isContentEditable)) return
+      if (target instanceof HTMLElement && (target.matches('input:not([type=range]), textarea') || target.isContentEditable)) return
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
         event.preventDefault()
         undo()
-      } else if (event.key === 'Delete' || event.key === 'Backspace') {
-        event.preventDefault()
-        remove()
-      } else if (event.key === 'Escape') {
+        return
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.key === 'Escape') {
         setObserving(false)
         setMeasuring(false)
         setSettings(false)
-      } else if (event.key === '[' || event.key === ']') {
+        return
+      }
+      if (target instanceof HTMLElement && target.matches('input, select')) return
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        event.preventDefault()
+        remove()
+      } else if (event.code === 'BracketLeft' || event.code === 'BracketRight') {
         const active = sceneRef.current.elements.find(item => item.id === sceneRef.current.selection)
         if (!active) return
-        const delta = (event.key === '[' ? -1 : 1) * (event.shiftKey ? 15 : 1)
+        const delta = (event.code === 'BracketLeft' ? -1 : 1) * (event.shiftKey ? 15 : 1)
         remember()
         patch(active.id, { angle: active.angle + delta * Math.PI / 180 })
         event.preventDefault()

@@ -36,6 +36,7 @@ describe('模拟规则', () => {
     stepWorld(world, 0);
     expect(world.echoes.length).toBe(1);
     expect(world.loopsUsed).toBe(1);
+    expect(world.events.filter(event => event.name === 'death')).toHaveLength(1);
     expect(world.player.x).toBeCloseTo(level.spawn.x, 5);
   });
 
@@ -87,6 +88,7 @@ describe('模拟规则', () => {
     }
     expect(sawChase).toBe(true);
     expect(died).toBe(true);
+    expect(world.events.filter(event => event.name === 'death')).toHaveLength(1);
   });
 
   it('墙对真人是实心的（不会穿墙）', () => {

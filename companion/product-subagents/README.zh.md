@@ -8,79 +8,23 @@
 
 - **可续聊子代理** — 同步 one-shot 或异步连续式(用 `send_message` / `list_agents` / `interrupt_agent` 控制;用 `product_wait` 同步 attach)。
 - **会话连续性** — 子代理的远程产品会话在空闲释放与进程重启后仍可恢复(持久注册表 + 日志标记;claude/codex 按 id 恢复,ACP 重连)。
-- **声明式角色**(`roles/*.json`)— `general`(默认)、`code-review`、`explore`(禁派)、`debug`。委派默认开启,角色可显式禁止;未知角色回退 `general`。
+- **声明式角色**(`roles/*.json`)— `general`(默认)、`code-review`、`explore`(禁派)、`debug`。委派默认开启,角色可显式禁止;显式指定未知角色会报错；省略角色才使用 `general`。
 - **两层权限模型** — 中继模型永远是只读传话筒;`permissionMode`(`readonly` / `default` / `full`)作用于远程产品,映射到各产品自己的 CLI 标志。
 - **权限天花板** — 子代理不能派生出比自己权限更高的后代。
 - **任意 ACP Agent** — 通过 `config.providers` 加 Cursor(`agent acp`)、CodeBuddy(`cbc --acp`)、Gemini(`gemini --acp`)等,零代码。
 - **资源管理** — 空闲释放、可配超时、并发上限。
-- **跨平台** — Windows `.cmd` 垫片、Windows 安全路径转义;CI 覆盖 macOS / Ubuntu / Windows。
-
-## 环境要求
-
-- DeepSeek Harness 部署(web profile)。从 `0.0.1-rc.5` 到当前 `0.1.5-rc.1` 之间
-  每一个可安装的 `@deepseek-ai/dsh` 发行版都已验证 —— 见[兼容性](#兼容性)。
-- 至少一个产品 CLI 在 `PATH` 且已登录:`claude`、`codex`,或某个 ACP CLI(`opencode`、`agent`、`cbc`…)。
-- Node ≥ 18。
+- **兼容 Windows 包装器** — 任务正文走标准输入，避免多行文本、命令行长度与转义造成内容变化。
 
 ## 安装
 
-### 推荐方式 — `dsh plugin add`
+这是工作台附带的维护分支，保留 [上游项目](https://github.com/shaokeyibb/dsh-plugin-product-subagents) 的 MIT 许可。直接按包名安装可能拿到不同版本。请从[工作台发布页](https://github.com/384403km/dsh-acp-workbench/releases) 下载匹配的压缩包，用本地路径安装：
 
-```bash
-dsh plugin --profile web add dsh-plugin-product-subagents
+```powershell
+$bridge = (Resolve-Path .\dsh-plugin-product-subagents-0.4.1-workbench.5.tgz).Path
+dsh plugin --profile desktop add "file:$bridge"
 ```
 
-这一条命令**同时**完成装包与接线:插件通过 `package.json` 里的 `dsh.bundle`
-声明自带 `cordis.patch.yml`,`dsh plugin add` 会自动将其注册为 profile 层
-(无需手动编辑 `cordis.patch.yml`)。装完后重启 harness 即可生效。
-
-如需自定义插件配置(例如加 ACP provider),在 profile 自己的
-`cordis.patch.yml`(`~/.dsh/profiles/web/cordis.patch.yml`)里按
-`product-subagents` id 覆盖:
-
-```yaml
-- id: product-subagents
-  config:
-    idleTimeoutMs: 600000
-    providers:
-      cursor:    { type: acp, command: agent, args: [acp] }
-      codebuddy: { type: acp, command: cbc, args: [--acp] }
-```
-
-> **注意:** config 覆盖会替换整行 `config` 对象,请把要保留的字段一并写上
-> (如上面的 `idleTimeoutMs`)。
-
-### 让 Agent 安装(一句话)
-
-把这句粘贴给你的 DeepSeek Harness Agent(或任何有 shell 权限的编码 Agent),
-它会自己完成所有步骤:
-
-> 请把 `dsh-plugin-product-subagents` 插件装进我的 DeepSeek Harness
-> web profile:执行 `dsh plugin --profile web add dsh-plugin-product-subagents`,
-> 然后提醒我重启 harness 让插件生效。
-
-### 手动安装(进阶)
-
-如果你希望自己管理 profile,请在 profile 目录内使用 pnpm(不要用 npm),
-以避免 peer 依赖被自动安装:
-
-```bash
-cd ~/.dsh/profiles/web
-pnpm add dsh-plugin-product-subagents
-```
-
-然后在 profile 的 `cordis.patch.yml` 加一行宿主层:
-
-```yaml
-- insert:
-    - id: product-subagents
-      name: 'dsh-plugin-product-subagents'
-      config:
-        idleTimeoutMs: 600000
-        providers:
-          cursor:    { type: acp, command: agent, args: [acp] }
-          codebuddy: { type: acp, command: cbc, args: [--acp] }
-```
+需要兼容的 DSH profile、Node.js 和至少一个已安装并授权的 CLI。若使用其他 profile，请替换 `desktop`。启用后重新启动相应 profile。需要自定义设置时，在原 profile 的 `cordis.patch.yml` 中合并 `product-subagents` 配置，保留原先需要的字段。
 
 ## 快速开始
 
@@ -96,9 +40,10 @@ pnpm add dsh-plugin-product-subagents
 | `product_agents` | Provider 可用性 + 活跃子代理 |
 
 ```
-product_delegate role=general task="重构 demo-project/calc.js 并运行测试"
-product_wait subagent_id=<childId>
+product_delegate provider=codex role=explore background=true task="只读查看这个项目的测试入口并列出相关文件。"
 ```
+
+使用返回的 `childId` 作为 `product_wait` 的 `subagent_id`。若没有 Codex，先用 `product_agents` 选择实际可用的后端。
 
 ## 配置
 
@@ -159,37 +104,18 @@ providers:
 
 只有命令在 `PATH` 上被检测到,Provider 才会出现在委派枚举里。内置三件套(`claude-code` / `codex` / `acp`)可用同名键覆盖。
 
-## 开发
+## 续聊与权限
 
-```bash
-npm install
-npm test        # node:test — 纯逻辑 + fake bridge,不需要 CLI 或密钥
-npm run lint    # 语法检查所有模块
-```
+- 自定义 Codex、Claude 包装器必须从标准输入读取任务正文。Codex 的首轮与续聊均使用 `-`；Claude 使用 `-p --output-format stream-json --verbose`。
+- 新版宿主可用 `directAcp: true` 直连 ACP。后续用 `send_message` 继续原子会话。只有支持 `session/resume` 或 `session/load` 的后端才能在断线后恢复。不确认是否送达的任务不会自动重发。
+- `providers.<名称>.timeoutMs` 控制启动或单次任务的期限，默认 300000 毫秒。`idleTimeoutMs` 只控制结算后的会话回收。
+- 自带 `general` 使用 `full` 权限。只读检查请明确选 `explore`。若自定义目录缺少有效的 `general`，回退到只读且禁止继续委派。通用 ACP 拒绝交互授权；实际隔离和访问范围仍由外部程序决定。
 
-桥契约、权限模型与新增产品的方式见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。CI 在 macOS / Ubuntu / Windows × Node 18/20/22 上跑测试套件。
+## 开发与验证
 
-## 兼容性
+从工作台源码仓库根目录用 Node.js 24+ 执行 `npm ci` 和 `npm run test:companion`。测试包括进程退出、UTF-8 分块、取消、超时、角色边界以及用真实 ACP SDK 连接本地回显程序；没有宿主时用工具注册夹具。不需要模型账号。打包用 `npm pack ./companion/product-subagents`。
 
-`package.json` 的 `dsh.compatibility` 声明支持的 DSH 范围,以及 `dshReleases` —— 逐个发行版的
-`compatible` / `incompatible` / `unknown` 结论。每个 `compatible` 都由一次**一次性 Profile**
-的验收运行支撑,而不是只靠版本范围:
-
-```bash
-node scripts/verify-dsh-profile.mjs --dsh 0.1.5-alpha.2
-```
-
-对一个 DSH 发行版,它会创建一次性的 `$DSH_HOME`,用真实的 `dsh plugin add` 安装打包好的
-tarball,检查组合出的 Profile 树,启动 Profile 并在运行中的 harness 内部断言:六个工具全部注册、
-Provider 确实进入了真实的 `SubagentRuntime`、工具能执行并通过输出 schema 校验;随后卸载并确认
-Bundle 层已经消失。整个过程不需要 API key,也不属于 `npm test`。
-
-记录下来的矩阵、以及一次验收能证明与不能证明什么,见
-[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
-
-## 安全
-
-这是**配置即信任边界**的工具:它会启动你配置的任何 CLI,`full` 会传递产品自己的"绕过所有权限检查"标志。见 [SECURITY.md](SECURITY.md)。
+`package.json` 的兼容表是这条维护分支继承的声明，不代表每个历史版本、平台或在线后端都在这次发布中重新实测过。
 
 ## License
 

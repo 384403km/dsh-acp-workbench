@@ -1,4 +1,6 @@
+import { join } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
+import { abortError, timeoutError } from './deadline.js'
 
 /**
  * Cross-platform product CLI launch.
@@ -6,20 +8,12 @@ import { spawn, spawnSync } from 'node:child_process'
  * On POSIX, spawn the command directly. On Windows, npm-installed CLIs
  * (claude, codex, cbc, opencode, agent, …) are `.cmd`/`.bat` shims that plain
  * `spawn` cannot execute (ENOENT), so the whole invocation is run through
- * `cmd.exe` with verbatim arguments. Any argument containing spaces or cmd
- * metacharacters is double-quoted so task text survives unparsed.
+ * `cmd.exe` with verbatim arguments. Product prompts use stdin, never this
+ * shell command line (which expands percent variables and has a hard limit).
  */
 const IS_WIN = process.platform === 'win32'
 
-/**
- * cmd.exe splits its command line at CR/LF even inside double quotes, so any
- * argument carrying a newline (multi-line task text, role instructions
- * followed by the task) is silently truncated to its first line — the remote
- * agent then reports "only got instructions, no task". Flatten newlines to
- * spaces before quoting: one line, same content, no truncation.
- * Fixed 2026-11-30 (小m): codex product subagents were receiving only the
- * role preamble. Backup: run.js.bak-20261130-1318-newline-fix
- */
+/** Only normalize launcher flags: multi-line task bodies travel over stdin. */
 export function flattenNewlines(value) {
   return String(value).replace(/\r\n|\r|\n/g, ' ')
 }
@@ -45,63 +39,131 @@ export function winArgs(command, args) {
 }
 
 export function spawnProduct(command, args, options) {
-  if (!IS_WIN) return spawn(command, args, options)
+  if (!IS_WIN || /\.exe$/i.test(command)) return spawn(command, args, options)
   return spawn('cmd.exe', winArgs(command, args), { ...options, windowsVerbatimArguments: true })
 }
 
 export function spawnSyncProduct(command, args, options) {
-  if (!IS_WIN) return spawnSync(command, args, options)
-  return spawnSync('cmd.exe', winArgs(command, args), { ...options, windowsVerbatimArguments: true })
+  if (!IS_WIN || /\.exe$/i.test(command)) return spawnSync(command, args, options)
+  return spawnSync('cmd.exe', winArgs(command, args), { windowsHide: true, ...options, windowsVerbatimArguments: true })
 }
 
-/**
- * Run one product CLI command to completion, returning stdout/stderr.
- * Cancellation (signal) and a hard timeout bound the wait; on timeout the
- * process tree is SIGKILLed so a wedged product never hangs the caller.
- * `onStdout` receives each stdout chunk as it arrives (for live progress).
- */
+// Killing just cmd.exe leaves npm shims' actual processes running with our
+// pipes open. Target only this invocation's tree (a new process group on POSIX).
+export function terminateProduct(child) {
+  if (IS_WIN && (child.exitCode != null || child.signalCode != null)) return
+  const fallback = () => { try { child.kill('SIGKILL') } catch { /* already gone */ } }
+  if (!child.pid) return fallback()
+  try {
+    if (!IS_WIN) return process.kill(-child.pid, 'SIGKILL')
+    const taskkill = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe')
+    const killer = spawn(taskkill, ['/pid', String(child.pid), '/t', '/f'], {
+      windowsHide: true, stdio: 'ignore', timeout: 5000,
+    })
+    killer.once('error', fallback)
+    killer.once('exit', code => { if (code !== 0) fallback() })
+  } catch {
+    fallback()
+  }
+}
+
+/** A nonzero exit may be diagnostic; cancellation and signal death never are. */
 export function runCommand(command, args, options = {}) {
   const { env = {}, cwd, signal, timeoutMs = 300000, onStdout, allowNonZero = false } = options
+  if (signal?.aborted) return Promise.reject(abortError(signal))
   return new Promise((resolve, reject) => {
     const child = spawnProduct(command, args, {
       stdio: ['pipe', 'pipe', 'pipe'],
       cwd,
       env: { ...process.env, ...env },
+      detached: !IS_WIN,
+      windowsHide: true,
     })
-    // Products never read stdin; hand them an immediate EOF (some CLIs, e.g.
-    // codex exec, misbehave when the stream is outright ignored).
-    child.stdin.end()
     let stdout = ''
     let stderr = ''
-    child.stdout.on('data', (d) => {
-      stdout += d
-      if (onStdout) { try { onStdout(String(d)) } catch { /* progress is best-effort */ } }
-    })
-    child.stderr.on('data', (d) => { stderr += d })
-    const onAbort = () => { try { child.kill('SIGTERM') } catch { /* already gone */ } }
-    if (signal && signal.aborted) onAbort()
-    else if (signal && typeof signal.addEventListener === 'function') signal.addEventListener('abort', onAbort, { once: true })
-    const timer = setTimeout(() => { try { child.kill('SIGKILL') } catch { /* already gone */ } }, timeoutMs)
-    child.on('error', (error) => {
+    let inputError
+    let settled = false
+    const finish = (error, code) => {
+      if (settled) return
+      settled = true
       clearTimeout(timer)
-      if (signal && typeof signal.removeEventListener === 'function') signal.removeEventListener('abort', onAbort)
-      reject(error)
+      signal?.removeEventListener?.('abort', onAbort)
+      if (error) reject(error)
+      else resolve({ stdout, stderr, code })
+    }
+    const cancel = error => {
+      if (settled) return
+      // Settle independently of close: a descendant may still hold a pipe.
+      finish(error)
+      terminateProduct(child)
+      child.stdin.destroy()
+      child.stdout.destroy()
+      child.stderr.destroy()
+    }
+    const onAbort = () => cancel(abortError(signal))
+    const timer = setTimeout(() => cancel(timeoutError(timeoutMs)), timeoutMs)
+    child.on('error', error => finish(error))
+    child.on('close', (code, killedBy) => {
+      if (settled) return
+      if (code === null || killedBy) finish(new Error(`${command} terminated by ${killedBy || 'signal'}`))
+      else if (code === 0 && inputError) finish(inputError)
+      else if (code === 0 || allowNonZero) finish(null, code)
+      else finish(new Error(`${command} exited ${code}: ${(stderr || stdout).slice(0, 600)}`))
     })
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      if (signal && typeof signal.removeEventListener === 'function') signal.removeEventListener('abort', onAbort)
-      if (code === 0 || allowNonZero) resolve({ stdout, stderr, code })
-      else reject(new Error(`command "${command} ${args.join(' ')}" exited ${code}: ${(stderr || stdout).slice(0, 600)}`))
+    // Decode across pipe chunks; a UTF-8 character can span multiple reads.
+    child.stdout.on('error', cancel).setEncoding('utf8').on('data', chunk => {
+      if (settled) return
+      if (options.captureStdout !== false) stdout += chunk
+      if (onStdout) { try { onStdout(chunk) } catch { /* progress is best-effort */ } }
     })
+    child.stderr.on('error', cancel).setEncoding('utf8').on('data', chunk => { if (!settled) stderr += chunk })
+    // A CLI can reject its flags and exit before consuming a large prompt.
+    // Prefer that diagnostic over EPIPE without letting a pipe error crash DSH.
+    child.stdin.on('error', error => { inputError = error })
+    signal?.addEventListener?.('abort', onAbort, { once: true })
+    if (signal?.aborted) onAbort()
+    else child.stdin.end(options.input)
   })
+}
+
+/** Capture CLI identities before cancellation, not just when stdout closes. */
+export async function runJsonTurn(remote, command, args, options, onEvent) {
+  remote.progress = { busySince: Date.now(), stage: `${remote.kind} running`, receivedChars: 0 }
+  let pending = ''
+  let failure
+  const emit = line => {
+    let event
+    try { event = JSON.parse(line) } catch { return } // CLIs may also emit plain diagnostics.
+    if (!event || typeof event !== 'object') return
+    try { onEvent(event) } catch (error) { failure ??= error }
+  }
+  try {
+    const result = await runCommand(command, args, {
+      ...options,
+      allowNonZero: true, // Return structured CLI errors before generic exit codes.
+      onStdout(chunk) {
+        remote.progress.lastChunkAt = Date.now()
+        remote.progress.receivedChars += chunk.length
+        const lines = (pending + chunk).split('\n')
+        pending = lines.pop()
+        for (const line of lines) emit(line)
+      },
+    })
+    if (pending) emit(pending)
+    if (failure) throw failure
+    return result
+  } finally {
+    remote.progress.busySince = undefined
+    remote.progress.stage = 'command ended'
+  }
 }
 
 /** cwd of the delegating parent session, with a safe fallback. */
 export function parentCwd(parent) {
+  const original = parent?.session?.header?.cwd || process.cwd()
   try {
-    const cwd = parent && parent.session && parent.session.header && parent.session.header.cwd
-    return cwd || process.cwd()
+    return parent?.ctx?.get?.('workingDirectory')?.get(parent.session) || original
   } catch {
-    return process.cwd()
+    return original
   }
 }

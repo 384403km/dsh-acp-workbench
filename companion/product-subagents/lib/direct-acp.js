@@ -1,3 +1,6 @@
+import { isTaskMessage } from './bindings.js'
+import { parentCwd } from './run.js'
+
 /** Route every registered product child conversation straight to its own CLI agent (ACP, Codex, Claude Code). Parent and auxiliary model calls stay on their existing routes. */
 export function registerDirectAcp(ctx, deps) {
   const DIRECT_TYPES = new Set(['acp', 'codex', 'claude'])
@@ -35,7 +38,7 @@ export function latestInput(session, afterSequence) {
   const turnStart = events.findLastIndex(event => event.type === 'turn/start')
   if (turnStart === -1) throw new Error('ACP 直连缺少正在执行的 DSH 轮次。')
   const messages = events.slice(turnStart + 1).filter(event =>
-    event.seq > afterSequence && event.type === 'user/message' && event.data.source?.kind === 'user')
+    event.seq > afterSequence && event.type === 'user/message' && isTaskMessage(event.data))
   const blocks = messages.flatMap(event => event.data.content)
   if (!blocks.length) throw new Error('ACP 直连没有新的消息，未重复发送上一条。')
   if (blocks.some(block => block.type !== 'text')) throw new Error('此 ACP 直连入口目前支持文本消息。')
@@ -43,7 +46,7 @@ export function latestInput(session, afterSequence) {
   return { text, sequence: messages.at(-1).seq }
 }
 
-async function bindingFor(child, deps) {
+async function bindingFor(child, deps, signal) {
   const session = child.agent.session
   const childId = session.id
   deps.cancelDispose(childId)
@@ -57,8 +60,9 @@ async function bindingFor(child, deps) {
     throw new Error('找不到该子会话的原生 ACP ID，未自动创建新会话。')
   }
   const bridge = deps.bridges[child.product]
-  const remote = await bridge.reconnect(recovered.sessionId, persisted?.cwd || session.header.cwd)
-  const record = { product: child.product, bridge, remote, settings: persisted?.settings }
+  const cwd = persisted?.cwd || parentCwd(child.agent)
+  const remote = await bridge.reconnect(recovered.sessionId, cwd, signal)
+  const record = { product: child.product, bridge, remote, settings: persisted?.settings, cwd }
   deps.bindings.set(childId, record)
   return record
 }
@@ -66,7 +70,7 @@ async function bindingFor(child, deps) {
 async function* directTurn(child, signal, deps) {
   const input = latestInput(child.agent.session, child.sentThrough)
   signal?.throwIfAborted()
-  const record = await bindingFor(child, deps)
+  const record = await bindingFor(child, deps, signal)
   signal?.throwIfAborted()
   child.sentThrough = input.sequence
   const session = child.agent.session
@@ -82,11 +86,12 @@ async function* directTurn(child, signal, deps) {
     chunks.push(text)
     wake?.()
   }
-  const submission = record.bridge.submit(record.remote, input.text, signal, session.header.cwd, record.settings, push)
+  const cwd = record.cwd || parentCwd(child.agent)
+  const submission = record.bridge.submit(record.remote, input.text, signal, cwd, record.settings, push)
     .then(value => { outcome = value }, error => { failure = error })
     .finally(() => {
       try {
-        deps.persistRemote(session.id, record, session.header.cwd)
+        deps.persistRemote(session.id, record, cwd)
       } catch (error) {
         failure ??= error
       }

@@ -17,7 +17,7 @@ permission ceiling, and cross-platform process launching.
   resume by id, ACP reconnects).
 - **Declarative roles** (`roles/*.json`) — `general` (default), `code-review`,
   `explore` (never delegates), `debug`. Delegation defaults ON; a role can ban
-  it. Unknown roles fall back to `general`.
+  it. An unknown role is rejected; only an omitted role selects `general`.
 - **Two-layer permission model** — the relay model is always a read-only
   pipe; `permissionMode` (`readonly` / `default` / `full`) applies to the
   remote product and is mapped to each product's own CLI flags.
@@ -27,78 +27,18 @@ permission ceiling, and cross-platform process launching.
   Gemini (`gemini --acp`) and more via `config.providers`; no code needed.
 - **Resource management** — idle disposal, configurable timeouts, concurrency
   cap.
-- **Cross-platform** — Windows `.cmd` shims, Windows-safe path escaping;
-  CI runs macOS / Ubuntu / Windows.
-
-## Requirements
-
-- A DeepSeek Harness deployment (web profile). Every installable
-  `@deepseek-ai/dsh` release from `0.0.1-rc.5` through the current `0.1.5-rc.1`
-  is verified — see [Compatibility](#compatibility).
-- At least one product CLI on `PATH` and authenticated: `claude`, `codex`, or
-  an ACP CLI (`opencode`, `agent`, `cbc`, …).
-- Node ≥ 18.
+- **Windows wrappers** — tasks go over stdin, preserving long, multiline text and shell metacharacters.
 
 ## Install
 
-### Recommended — `dsh plugin add`
+This is the workbench fork of [product-subagents](https://github.com/shaokeyibb/dsh-plugin-product-subagents), retaining its MIT license. Installing by package name alone may select a different build. Download the matching archive from [workbench releases](https://github.com/384403km/dsh-acp-workbench/releases):
 
-```bash
-dsh plugin --profile web add dsh-plugin-product-subagents
+```powershell
+$bridge = (Resolve-Path .\dsh-plugin-product-subagents-0.4.1-workbench.5.tgz).Path
+dsh plugin --profile desktop add "file:$bridge"
 ```
 
-That single command installs the package **and** wires the host-plane row
-automatically: the plugin ships a `cordis.patch.yml` declared via
-`dsh.bundle` in its `package.json`, so `dsh plugin add` registers it as a
-profile layer (no manual `cordis.patch.yml` editing needed). Restart the
-harness afterwards so the plugin loads.
-
-To customise the plugin (e.g. add ACP providers), target the `product-subagents`
-id in your profile's own `cordis.patch.yml` (`~/.dsh/profiles/web/cordis.patch.yml`):
-
-```yaml
-- id: product-subagents
-  config:
-    idleTimeoutMs: 600000
-    providers:
-      cursor:    { type: acp, command: agent, args: [acp] }
-      codebuddy: { type: acp, command: cbc, args: [--acp] }
-```
-
-> **Note:** a config override replaces the row's whole `config` object, so
-> restate any keys you wish to keep (like `idleTimeoutMs` above).
-
-### Install via your agent (one line)
-
-Paste this to your DeepSeek Harness agent (or any coding agent with shell
-access to the harness home) — it performs every step itself:
-
-> Install the `dsh-plugin-product-subagents` plugin into my DeepSeek Harness
-> web profile: run `dsh plugin --profile web add dsh-plugin-product-subagents`,
-> then tell me to restart the harness so the plugin loads.
-
-### Manual (advanced)
-
-If you prefer to manage the profile yourself, use pnpm (not npm) inside the
-profile directory so peer dependencies are not auto-installed:
-
-```bash
-cd ~/.dsh/profiles/web
-pnpm add dsh-plugin-product-subagents
-```
-
-Then add a host-plane row to your profile's `cordis.patch.yml`:
-
-```yaml
-- insert:
-    - id: product-subagents
-      name: 'dsh-plugin-product-subagents'
-      config:
-        idleTimeoutMs: 600000
-        providers:
-          cursor:    { type: acp, command: agent, args: [acp] }
-          codebuddy: { type: acp, command: cbc, args: [--acp] }
-```
+Use a compatible DSH profile, Node.js, and at least one installed and authenticated product CLI. Adjust `desktop` for a different profile and restart the selected profile after activation. To customize the bundle, merge overrides at the `product-subagents` id in that profile's `cordis.patch.yml` and restate the config keys you want to keep.
 
 ## Quick start
 
@@ -114,9 +54,10 @@ In a session, the model has six tools:
 | `product_agents` | provider availability + live children |
 
 ```
-product_delegate role=general task="Refactor demo-project/calc.js and run its tests"
-product_wait subagent_id=<childId>
+product_delegate provider=codex role=explore background=true task="List the test entry points without changing files."
 ```
+
+Pass the returned `childId` to `product_wait` as `subagent_id`. If Codex is unavailable, use `product_agents` to select a detected provider.
 
 ## Configuration
 
@@ -188,44 +129,18 @@ Providers appear in the delegation enum only when their command is detected
 on `PATH`. Built-ins (`claude-code`, `codex`, `acp`) can be overridden with
 the same keys.
 
-## Development
+## Continuation and permissions
 
-```bash
-npm install
-npm test        # node:test — pure logic + fake bridge, no CLIs or keys
-npm run lint    # syntax-check every module
-```
+- Custom Codex and Claude wrappers must read prompts from stdin. Codex receives `-` for both first and resumed turns. Claude runs with `-p --output-format stream-json --verbose`.
+- On hosts with managed activations, set `directAcp: true` for a direct ACP relay. Continue the child with `send_message`. A lost connection can only resume if the ACP provider supports `session/resume` or `session/load`. Ambiguously delivered turns are not automatically replayed.
+- Set `providers.<name>.timeoutMs` for startup or individual prompt deadlines (default 300000 ms). `idleTimeoutMs` controls only the disposal of settled sessions.
+- The bundled `general` role requests `full` access. Use `explore` for read-only work. A missing or invalid custom `general` falls back to read-only, without delegation. Generic ACP permission requests are cancelled; the external CLI still controls its actual isolation and access.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the bridge contract, the
-permission model, and how to add products. CI runs the suite on macOS /
-Ubuntu / Windows × Node 18/20/22.
+## Development and compatibility
 
-## Compatibility
+From the workbench repository root on Node.js 24+, run `npm ci`, then `npm run test:companion`. Offline tests exercise process exit, split UTF-8, deadlines, cancellation, role boundaries and a local echo peer over the real ACP SDK. Tool registration uses a fixture when DSH is absent. No signed-in product is required. Package with `npm pack ./companion/product-subagents`.
 
-`package.json` declares the supported DSH range under `dsh.compatibility`, plus
-`dshReleases` — a per-release `compatible` / `incompatible` / `unknown` verdict.
-Every `compatible` verdict is backed by an acceptance run in a **disposable
-profile**, not by the range alone:
-
-```bash
-node scripts/verify-dsh-profile.mjs --dsh 0.1.5-alpha.2
-```
-
-For one DSH release that creates a throwaway `$DSH_HOME`, installs the packed
-tarball with the real `dsh plugin add`, checks the composed profile tree, boots
-the profile and asserts from inside the running harness that all six tools are
-registered, the providers reached the real `SubagentRuntime`, and the tools
-execute and schema-validate — then uninstalls and checks the bundle layer is
-gone. It needs no API key, and it is not part of `npm test`.
-
-The recorded matrix and what a verdict does (and does not) prove are in
-[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
-
-## Security
-
-This is a **configuration-as-trust-boundary** tool: it spawns whatever CLIs
-you configure, and `full` passes the products' own "bypass all permission
-checks" flags. See [SECURITY.md](SECURITY.md).
+The compatibility matrix in `package.json` is inherited metadata, not a new verification of all historical DSH releases, platforms or live providers.
 
 ## License
 

@@ -1,4 +1,5 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { parentCwd } from '../run.js'
 
 /**
  * The per-child bridge tool: continuable children submit task work to their
@@ -34,22 +35,23 @@ export function registerProductSubmit(ctx, deps) {
         // The binding is gone (idle disposal or restart). Recovery order:
         // 1) the durable registry (reliable — written when the remote id was
         //    first known), 2) the child's own session log (marker fallback).
-        const cwd = (agent.session.header && agent.session.header.cwd) || process.cwd()
         const persisted = registry.get(childSessionId)
-        const recovered = persisted?.remoteId && bridges[persisted.product]
+        const cwd = persisted?.cwd || parentCwd(agent)
+        const recovered = persisted?.remoteId
           ? { product: persisted.product, sessionId: persisted.remoteId }
           : recoverRemoteSessionId(agent.session)
-        const bridge = recovered ? bridges[recovered.product] : undefined
+        const bridge = recovered && (!persisted?.product || recovered.product === persisted.product)
+          ? bridges[recovered.product] : undefined
         if (!bridge) throw new Error('product_submit: no remote product session is bound to this agent (recovery failed)')
-        const remote = await bridge.reconnect(recovered.sessionId, cwd)
+        const remote = await bridge.reconnect(recovered.sessionId, cwd, exec.signal)
         record = {
-          product: recovered.product, bridge, remote,
+          product: recovered.product, bridge, remote, cwd,
           settings: persisted?.settings ?? (managedActivations ? { permissionMode: 'readonly' } : undefined),
           allowDelegation: persisted?.allowDelegation,
         }
         bindings.set(childSessionId, record)
       }
-      const cwd = (agent.session.header && agent.session.header.cwd) || process.cwd()
+      const cwd = record.cwd || parentCwd(agent)
       try {
         const out = await record.bridge.submit(record.remote, args.task, exec.signal, cwd, record.settings)
         const remoteId = record.remote.sessionId || record.remote.threadId
@@ -57,9 +59,7 @@ export function registerProductSubmit(ctx, deps) {
         const text = marker ? `${out.text}\n${marker}` : out.text
         return { text }
       } finally {
-        // Persist the remote id whenever it becomes known (after a successful
-        // submit, or after the claude bridge recovered it from disk on a
-        // failed/interrupted submit).
+        // The CLI may have reported its ID before a failed or interrupted turn.
         persistRemote(childSessionId, record, cwd)
       }
     },

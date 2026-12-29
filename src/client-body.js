@@ -11,6 +11,8 @@ const useSyncExternalStore = React.useSyncExternalStore
 
 const CSS = `
 .dsh-wb-root {
+  container: dsh-workbench / inline-size;
+  min-width: 0;
   box-sizing: border-box;
   height: 100%;
   min-height: 0;
@@ -27,6 +29,8 @@ const CSS = `
   line-height: 1.5;
 }
 .dsh-wb-root * { box-sizing: border-box; }
+.dsh-wb-title > div, .dsh-wb-dock-head-main > div { min-width: 0; }
+.dsh-wb-title h1 { white-space: nowrap; }
 .dsh-wb-top {
   flex: none;
   display: flex;
@@ -134,11 +138,15 @@ const CSS = `
 .dsh-wb-tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-wb-tab[data-active="true"] { color: var(--dsw-alias-label-primary, #fff); border-color: rgba(107,138,255,.42); background: rgba(84,116,245,.14); }
 .dsh-wb-panes {
+  grid-auto-rows: minmax(230px, 1fr);
+  overflow: auto; overscroll-behavior: contain;
   flex: 1; min-height: 0; display: grid; gap: 9px; padding: 8px 10px 10px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .dsh-wb-panes[data-layout="focus"] { grid-template-columns: minmax(0, 1fr); }
+.dsh-wb-panes .dsh-wb-pane[hidden], .dsh-wb-panes .dsh-wb-placeholder[hidden] { display: none; }
 .dsh-wb-pane {
+  container: dsh-chat / inline-size;
   min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
   border: 1px solid var(--dsw-alias-border-subtle, rgba(255,255,255,.09));
   border-radius: 12px; background: var(--dsw-alias-bg-layer-2, rgba(255,255,255,.025));
@@ -155,7 +163,7 @@ const CSS = `
   flex: none; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center;
   border-radius: 5px; font-size: 10px; font-weight: 700; color: #b9c8ff; background: rgba(84,116,245,.16);
 }
-.dsh-wb-pane-title { min-width: 0; display: flex; align-items: center; gap: 6px; }
+.dsh-wb-pane-title { min-width: 0; overflow: hidden; flex: 1; display: flex; align-items: center; gap: 6px; }
 .dsh-wb-pane-title strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .dsh-wb-pane-meta { color: var(--dsw-alias-label-tertiary, #8d95a5); font-size: 10px; white-space: nowrap; }
 .dsh-wb-pane-status { margin-left: 4px; display: inline-flex; align-items: center; gap: 5px; color: var(--dsw-alias-label-tertiary, #8d95a5); font-size: 10px; white-space: nowrap; }
@@ -272,7 +280,7 @@ const CSS = `
 .dsh-wb-fallback-composer { flex: none; border-top: 1px solid var(--dsw-alias-border-subtle, rgba(255,255,255,.07)); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 .dsh-wb-fallback-row { display: flex; gap: 6px; align-items: flex-end; }
 .dsh-wb-fallback textarea {
-  flex: 1; min-height: 36px; max-height: 120px; resize: vertical; border-radius: 8px; padding: 7px 9px;
+  min-width: 0; flex: 1; min-height: 36px; max-height: 120px; resize: vertical; border-radius: 8px; padding: 7px 9px;
   border: 1px solid var(--dsw-alias-border-subtle, rgba(255,255,255,.12));
   background: var(--dsw-alias-bg-layer-1, #15171c); color: inherit; font: inherit; font-size: 12px;
 }
@@ -286,13 +294,53 @@ const CSS = `
 }
 .dsh-wb-header-btn:hover { color: var(--dsw-alias-label-primary, #fff); background: var(--dsw-alias-interactive-bg-hover, rgba(255,255,255,.06)); }
 .dsh-wb-header-glyph { font-size: 13px; opacity: .9; }
-.dsh-wb-toast { position: absolute; right: 14px; bottom: 12px; z-index: 5; max-width: 420px; padding: 7px 10px; border-radius: 8px; font-size: 11px; color: #ffb3ac; background: rgba(60,20,20,.92); border: 1px solid rgba(226,100,92,.35); box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+.dsh-wb-toast { flex: none; margin: 5px 10px; max-height: 4.5em; overflow: auto; overflow-wrap: anywhere; padding: 7px 10px; border-radius: 8px; font-size: 11px; color: #ffb3ac; background: rgba(60,20,20,.92); border: 1px solid rgba(226,100,92,.35); box-shadow: 0 8px 24px rgba(0,0,0,.3); }
 .dsh-wb-pane-approval { flex: none; margin: 6px 8px 0; padding: 7px 9px; border-radius: 8px; display: flex; align-items: center; gap: 8px; font-size: 11px; color: #f0c572; background: rgba(210,160,60,.11); border: 1px solid rgba(210,160,60,.24); }
 .dsh-wb-pane-approval button { margin-left: auto; }
-@media (max-width: 1080px) {
-  .dsh-wb-rail { width: 228px; }
-  .dsh-wb-panes { grid-template-columns: minmax(0,1fr); grid-auto-rows: minmax(320px, 1fr); }
-  .dsh-wb-panes[data-layout="split"] .dsh-wb-pane:nth-child(2) { display: flex; }
+/* The host can open a second sidebar without resizing the browser. Size
+   the grid against the space actually allocated to the workbench. */
+@container dsh-workbench (max-width: 1120px) {
+  .dsh-wb-rail { width: clamp(186px, 23cqi, 228px); }
+  .dsh-wb-panes { grid-template-columns: minmax(0,1fr); }
+  .dsh-wb-select { max-width: 24cqi; }
+}
+@container dsh-workbench (max-width: 760px) {
+  .dsh-wb-top { align-items: stretch; flex-direction: column; gap: 6px; padding: 7px 10px; }
+  .dsh-wb-title p { max-width: none; }
+  .dsh-wb-actions { width: 100%; min-width: 0; gap: 5px; flex-wrap: wrap; }
+  .dsh-wb-select { flex: 1 1 95px; max-width: none; }
+  .dsh-wb-actions .dsh-wb-btn { padding-inline: 7px; }
+  .dsh-wb-body { flex-direction: column; }
+  .dsh-wb-rail { width: 100%; border: 0; }
+  .dsh-wb-rail-head, .dsh-wb-rail-foot { display: none; }
+  .dsh-wb-list { flex: none; display: flex; align-items: center; gap: 5px; padding: 5px 8px; }
+  .dsh-wb-row, .dsh-wb-archived-row { flex: 0 0 184px; min-width: 0; padding: 6px; }
+  .dsh-wb-archived-list { display: contents; }
+  .dsh-wb-list > .dsh-wb-archived-head { flex: none; margin: 0; }
+  .dsh-wb-list > .dsh-wb-empty { padding: 5px; }
+  .dsh-wb-tabs { padding-top: 4px; }
+}
+@container dsh-workbench (max-width: 465px) {
+  .dsh-wb-actions .dsh-wb-select { flex-basis: 100%; }
+  .dsh-wb-actions .dsh-wb-btn { flex: auto; padding-inline: 4px; }
+  .dsh-wb-panes { padding: 6px; gap: 7px; }
+}
+@container dsh-chat (max-width: 510px) {
+  .dsh-wb-pane-title .dsh-wb-pane-meta { display: none; }
+  .dsh-wb-pane-head { padding: 6px; gap: 4px; }
+  .dsh-wb-pane-status { max-width: 35cqi; overflow: hidden; }
+}
+@container dsh-chat (max-width: 405px) {
+  .dsh-wb-pane-title .dsh-wb-badge { display: none; }
+  .dsh-wb-pane-index { display: none; }
+  .dsh-wb-pane-head .dsh-wb-badge[data-tone="warn"] { display: none; }
+  .dsh-wb-pane-status { max-width: 26cqi; text-overflow: ellipsis; }
+  .dsh-wb-pane-approval { margin: 3px 6px; padding: 4px 6px; }
+  .dsh-wb-fallback-composer { padding: 6px; }
+  .dsh-wb-scroll { padding: 7px 7px 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dsh-wb-dot[data-tone="ok"], .dsh-wb-spinner { animation: none; }
 }
 `
 
@@ -359,14 +407,16 @@ function useSessionSnapshot(session) {
   return useSyncExternalStore(subscribe, snapshot, snapshot)
 }
 
+const EMPTY_WINDOW = Object.freeze({ entries: Object.freeze([]) })
+
 function useEventWindow(eventSource) {
   const subscribe = useMemo(() => {
-    if (eventSource === null || typeof eventSource.subscribe !== 'function') return () => {}
+    if (typeof eventSource?.subscribe !== 'function') return () => {}
     return listener => eventSource.subscribe(listener)
   }, [eventSource])
   const snapshot = useCallback(() => {
-    if (eventSource === null || typeof eventSource.getSnapshot !== 'function') return { entries: [] }
-    return eventSource.getSnapshot()
+    if (typeof eventSource?.getSnapshot !== 'function') return EMPTY_WINDOW
+    return eventSource.getSnapshot() ?? EMPTY_WINDOW
   }, [eventSource])
   return useSyncExternalStore(subscribe, snapshot, snapshot)
 }
@@ -381,15 +431,16 @@ function projectionValuesOf(state, id) {
 }
 
 /**
- * Archived ids for the workbench list: the host Workspace snapshot when it is
- * ready, and a localStorage-backed local set otherwise. Identity-stable
- * snapshots keep `useSyncExternalStore` quiet.
+ * One store per plugin instance, shared by the dock and the full page. Some
+ * hosts publish a list but lack archive actions. Merge their read-only ids
+ * with locally hidden children without claiming a local hide stopped a task.
  */
 class ArchiveStore {
   constructor(face) {
     this.face = face
     this.listeners = new Set()
     this.local = readArchivedIds(storageOrNull())
+    this.acknowledged = new Set()
     this.cache = null
     this.unbindWorkspaces = null
   }
@@ -409,20 +460,20 @@ class ArchiveStore {
   }
 
   compute() {
-    let ids = this.local
+    let hostIds = [...this.acknowledged]
     let source = 'local'
     try {
       const snapshot = this.face.workspaceSnapshot()
       if (snapshot !== null && snapshot !== undefined && Array.isArray(snapshot.archivedSessionIds)
         && (snapshot.phase === 'ready' || snapshot.phase === undefined || snapshot.archivedSessionIds.length > 0)) {
-        ids = normalizeArchivedIds(snapshot.archivedSessionIds)
+        hostIds = normalizeArchivedIds(snapshot.archivedSessionIds)
         source = 'workspaces'
       }
     } catch (_error) {
       // A missing Workspace service only drops back to the local fallback.
     }
-    const normalized = normalizeArchivedIds(ids)
-    return { source, ids: normalized, set: new Set(normalized) }
+    const normalized = normalizeArchivedIds([...hostIds, ...this.local])
+    return { source, ids: normalized, set: new Set(normalized), host: new Set(hostIds) }
   }
 
   invalidate() {
@@ -433,6 +484,8 @@ class ArchiveStore {
   }
 
   bindWorkspaces() {
+    // The host may have published a new snapshot while neither view was open.
+    this.cache = null
     try {
       this.unbindWorkspaces = this.face.subscribeWorkspaces(() => { this.invalidate() })
     } catch (_error) {
@@ -449,30 +502,31 @@ class ArchiveStore {
 
   rememberLocal(id) {
     const next = normalizeArchivedIds([...this.local, id])
-    if (next.length === this.local.length) return
+    if (next.length === this.local.length) return true
     this.local = next
-    writeArchivedIds(storageOrNull(), next)
+    return writeArchivedIds(storageOrNull(), next)
   }
 
   forgetLocal(id) {
     const next = this.local.filter(candidate => candidate !== id)
-    if (next.length === this.local.length) return
+    if (next.length === this.local.length) return true
     this.local = next
-    writeArchivedIds(storageOrNull(), next)
+    return writeArchivedIds(storageOrNull(), next)
   }
 
   async archive(id, running) {
     try {
       const result = await this.face.archiveSession(id, { stopActivity: running === true })
       if (result.ok) {
+        this.acknowledged.add(id)
         this.forgetLocal(id)
         this.invalidate()
         return result
       }
       if (result.missing === true) {
-        this.rememberLocal(id)
+        const persisted = this.rememberLocal(id)
         this.invalidate()
-        return { ok: true, localOnly: true }
+        return { ok: true, localOnly: true, persisted }
       }
       return result
     } catch (error) {
@@ -482,16 +536,16 @@ class ArchiveStore {
 
   async unarchive(id) {
     try {
+      if (this.local.includes(id) && !this.getSnapshot().host.has(id)) {
+        const persisted = this.forgetLocal(id)
+        this.invalidate()
+        return { ok: true, localOnly: true, persisted }
+      }
       const result = await this.face.unarchiveSession(id)
       if (result.ok) {
+        this.acknowledged.delete(id)
         this.forgetLocal(id)
         this.invalidate()
-        return result
-      }
-      if (result.missing === true) {
-        this.forgetLocal(id)
-        this.invalidate()
-        return { ok: true, localOnly: true }
       }
       return result
     } catch (error) {
@@ -540,6 +594,18 @@ class RetentionPool {
     this.emit()
   }
 
+  retry(parentId, wanted, addressOf, target) {
+    if (this.parentId !== parentId) return
+    for (const id of wanted) {
+      if (target !== undefined && id !== target) continue
+      const entry = this.entries.get(id)
+      if (!entry?.error) continue
+      try { entry.reference?.release?.() } catch (_error) { /* best effort */ }
+      this.entries.delete(id)
+    }
+    this.sync(parentId, wanted, addressOf)
+  }
+
   sync(parentId, wanted, addressOf) {
     const nextParent = textOf(parentId)
     if (this.parentId !== nextParent) {
@@ -565,8 +631,10 @@ class RetentionPool {
         this.emit()
         continue
       }
+      let reference
       try {
-        const reference = this.face.retain(address)
+        reference = this.face.retain(address)
+        if (!reference?.binding?.session) throw new Error('宿主没有返回可用的子会话')
         const entry = {
           id, address, reference,
           session: reference.binding.session,
@@ -576,16 +644,21 @@ class RetentionPool {
         }
         this.entries.set(id, entry)
         this.emit()
-        reference.ready.then(() => {
+        Promise.resolve(reference.ready).then(() => {
           if (this.entries.get(id) !== entry) return
           entry.ready = true
           this.emit()
         }, error => {
           if (this.entries.get(id) !== entry) return
           entry.error = normalizeError(error)
+          try { reference.release?.() } catch (_error) { /* best effort */ }
+          entry.reference = null
+          entry.session = null
+          entry.eventSource = null
           this.emit()
         })
       } catch (error) {
+        try { reference?.release?.() } catch (_error) { /* best effort */ }
         this.entries.set(id, { id, address, reference: null, session: null, eventSource: null, ready: false, error: normalizeError(error) })
         this.emit()
       }
@@ -669,7 +742,8 @@ function FallbackMessage({ node }) {
       node.interrupted ? h('span', null, '已中断') : null),
     node.reasoning ? h('details', null, h('summary', null, '推理'), h('div', { className: 'dsh-wb-tool-result' }, node.reasoning)) : null,
     node.text ? h('div', null, node.text) : null,
-    node.images ? h('div', { className: 'dsh-wb-tool-result' }, `[${node.images} 张图片]`) : null)
+    node.images ? h('div', { className: 'dsh-wb-tool-result' }, `[${node.images} 张图片]`) : null,
+    node.files ? h('div', { className: 'dsh-wb-tool-result' }, `[${node.files} 个文件]`) : null)
 }
 
 function ApprovalInline({ pending, onAnswer }) {
@@ -701,13 +775,24 @@ function FallbackConversation({ entry, session, eventSource, pending, onStop, st
 
   useEffect(() => {
     const box = scrollRef.current
-    if (box === null || !stickRef.current) return
-    box.scrollTop = box.scrollHeight
-  }, [folded.nodes.length])
+    if (!box) return
+    const follow = () => {
+      if (box.clientHeight && stickRef.current) box.scrollTop = box.scrollHeight
+    }
+    follow()
+    if (typeof ResizeObserver !== 'function') return
+    const observer = new ResizeObserver(follow)
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => {
+    const box = scrollRef.current
+    if (box?.clientHeight && stickRef.current) box.scrollTop = box.scrollHeight
+  }, [folded, pending])
 
   const onScroll = () => {
     const box = scrollRef.current
-    if (box === null) return
+    if (!box?.clientHeight) return
     stickRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < 48
   }
 
@@ -720,8 +805,10 @@ function FallbackConversation({ entry, session, eventSource, pending, onStop, st
     try {
       const mode = delivery === 'steer' ? 'steer' : 'queue'
       const result = await session.prompt([{ type: 'text', text: value }], mode)
-      if (result && result.ok === false) {
+      if (result?.ok === false) {
         setError(normalizeError(result.error))
+      } else if (result?.value?.accepted === false || result?.accepted === false) {
+        setError('宿主未接收消息，草稿已保留。')
       } else {
         setText('')
       }
@@ -752,7 +839,7 @@ function FallbackConversation({ entry, session, eventSource, pending, onStop, st
             value: text, placeholder: '直接给这个子会话发消息…', disabled: sending,
             onChange: event => setText(event.target.value),
             onKeyDown: event => {
-              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void send(event)
+              if (!event.nativeEvent.isComposing && !event.repeat && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void send(event)
             },
           }),
           h('select', { value: delivery, onChange: event => setDelivery(event.target.value), disabled: sending, title: '发送方式' },
@@ -761,7 +848,7 @@ function FallbackConversation({ entry, session, eventSource, pending, onStop, st
           h('button', { type: 'submit', className: 'dsh-wb-btn dsh-wb-btn-primary', disabled: sending || text.trim() === '' }, sending ? '发送中…' : '发送')),
         stopStatus.key === 'running' || stopStatus.key === 'stopping' || stopStatus.key === 'stop-requesting'
           ? h('div', { className: 'dsh-wb-fallback-row' },
-            h('button', { type: 'button', className: 'dsh-wb-btn dsh-wb-btn-danger', onClick: onStop, disabled: stopStatus.key === 'stop-requesting' }, '停止'),
+            h('button', { type: 'button', className: 'dsh-wb-btn dsh-wb-btn-danger', onClick: onStop, disabled: stopStatus.key === 'stop-requesting' || stopStatus.key === 'stopping' }, '停止'),
             h('span', { className: 'dsh-wb-pane-meta' }, stopStatus.label))
           : null,
         error ? h('div', { className: 'dsh-wb-fallback-error', role: 'alert' }, error) : null))
@@ -769,32 +856,64 @@ function FallbackConversation({ entry, session, eventSource, pending, onStop, st
 
 // ---- native pane ----------------------------------------------------------------
 
-function NativePane({ entry, renderFactorySlot, pending, onStop, stopStatus }) {
-  if (typeof renderFactorySlot !== 'function') {
-    return h(FallbackConversation, {
-      entry, session: entry.session, eventSource: entry.eventSource, pending, onStop, stopStatus,
-    })
-  }
-  return h(PaneBoundary, {
-    fallback: h(FallbackConversation, {
-      entry, session: entry.session, eventSource: entry.eventSource, pending, onStop, stopStatus,
-    }),
-  }, renderFactorySlot(
+// Invoke the host factory *inside* the boundary: it can throw before returning
+// a React element, not only while rendering that element.
+function EmbeddedConversation({ renderFactorySlot, fallback }) {
+  return renderFactorySlot(
     'conversation.content',
     { variant: 'embedded', phase: 'active', hero: false },
-    {
-      slots: { views: FixedChatView },
-      fallback: h(FallbackConversation, {
-        entry, session: entry.session, eventSource: entry.eventSource, pending, onStop, stopStatus,
-      }),
-    },
-  ))
+    { slots: { views: FixedChatView }, fallback },
+  ) ?? fallback
+}
+
+function NativePane({ entry, renderFactorySlot, pending, onStop, stopStatus }) {
+  const fallback = h(FallbackConversation, {
+    entry, session: entry.session, eventSource: entry.eventSource, pending, onStop, stopStatus,
+  })
+  if (typeof renderFactorySlot !== 'function') return fallback
+  return h(PaneBoundary, { fallback }, h(EmbeddedConversation, { renderFactorySlot, fallback }))
 }
 
 // ---- pane -----------------------------------------------------------------------
 
+// A delayed cancellation belongs to the turn which issued it. Comparing
+// request objects (not timestamps) also handles two turns in one millisecond.
+function useTurnStop(running, cancel, refresh) {
+  const [request, setRequest] = useState(null)
+  const pending = useRef(null)
+  useEffect(() => {
+    if (running) {
+      pending.current = null
+      setRequest(null)
+    }
+  }, [running])
+  useEffect(() => () => { pending.current = null }, [])
+
+  const stop = async () => {
+    if (!running || pending.current !== null) return
+    const token = { phase: 'requesting', at: Date.now() }
+    pending.current = token
+    setRequest(token)
+    try {
+      const result = await cancel()
+      if (pending.current !== token) return
+      if (result?.ok === false) throw new Error(normalizeError(result.error))
+      if (result?.value?.accepted === false || result?.accepted === false) {
+        throw new Error('宿主未接受本轮停止请求')
+      }
+      setRequest({ phase: 'accepted', at: token.at })
+      void refresh().catch(() => {})
+    } catch (error) {
+      if (pending.current !== token) return
+      pending.current = null
+      setRequest({ phase: 'error', at: token.at, message: normalizeError(error) })
+    }
+  }
+  return [request, stop]
+}
+
 function Pane({
-  entry, index, active, face, useSessionStatus, useSessions, onFocus, onClose, renderFactorySlot,
+  entry, index, active, hidden, face, useSessionStatus, useSessions, onFocus, onClose, renderFactorySlot,
 }) {
   const snapshot = useSessionSnapshot(entry.session)
   const status = useSessionStatus(state => state.get(entry.id))
@@ -805,19 +924,14 @@ function Pane({
   const running = snapshot !== null && snapshot !== undefined
     ? snapshot.running === true
     : status !== undefined && status !== null && status.running === true
-  const [stopRequest, setStopRequest] = useState(null)
+  const [stopRequest, stop] = useTurnStop(
+    running, () => entry.session.cancel(), () => face.refreshProjections(entry.id),
+  )
   const [toast, setToast] = useState('')
-  const lastRunning = useRef(running)
-
   useEffect(() => {
-    setStopRequest(null)
     setToast('')
     face.refreshProjections(entry.id).catch(() => {})
   }, [entry.id, face])
-  useEffect(() => {
-    if (running && !lastRunning.current && stopRequest !== null) setStopRequest(null)
-    lastRunning.current = running
-  }, [running, stopRequest])
 
   const stopStatus = deriveStopStatus({
     running,
@@ -825,36 +939,19 @@ function Pane({
     lastTurnCompleted: timing?.lastTurnCompleted,
   })
 
-  const stop = async () => {
-    if (stopRequest !== null && (stopRequest.phase === 'requesting' || stopRequest.phase === 'accepted')) return
-    setStopRequest({ phase: 'requesting', at: Date.now() })
-    try {
-      const result = await entry.session.cancel()
-      if (result && result.ok === false) {
-        setStopRequest({ phase: 'error', at: Date.now(), message: normalizeError(result.error) })
-      } else {
-        setStopRequest({ phase: 'accepted', at: Date.now() })
-        setToast('')
-        face.refreshProjections(entry.id)
-      }
-    } catch (error) {
-      setStopRequest({ phase: 'error', at: Date.now(), message: normalizeError(error) })
-    }
-  }
-
   const openMain = async () => {
     const result = await face.openSession(entry.address)
-    if (!result.ok) setToast(result.error)
+    setToast(result.ok ? '' : result.error)
   }
   const openSidebar = async () => {
     const result = await face.openSidebar(entry.address)
-    if (!result.ok) setToast(result.error)
+    setToast(result.ok ? '' : result.error)
   }
 
   const pending = status?.pendingInteraction
   const approval = pending !== undefined && pending !== null && pending.kind === 'approval'
   return h('section', {
-    className: 'dsh-wb-pane',
+    className: 'dsh-wb-pane', hidden,
     'data-active': active ? 'true' : 'false',
     'aria-label': `${entry.label} 子会话`,
     onPointerDown: onFocus,
@@ -871,7 +968,7 @@ function Pane({
     approval ? h('span', { className: 'dsh-wb-badge', 'data-tone': 'warn', title: pending.reason || '' }, '待审批') : null,
     h('div', { className: 'dsh-wb-pane-actions' },
       h('button', {
-        type: 'button', className: 'dsh-wb-icon-btn', title: '停止（请求宿中断当前轮）',
+        type: 'button', className: 'dsh-wb-icon-btn', title: '停止（请求宿主中断当前轮）',
         disabled: !running || stopStatus.key === 'stopping' || stopStatus.key === 'stop-requesting',
         onClick: event => { event.stopPropagation(); void stop() },
       }, '■'),
@@ -889,7 +986,7 @@ function Pane({
       }, '×'))),
   approval && h('div', { className: 'dsh-wb-pane-approval' },
     h('span', null, `审批请求 · ${pending.toolName || 'tool'}`),
-    h('span', { className: 'dsh-wb-pane-meta' }, '原生输入区已显示审批卡')),
+    h('span', { className: 'dsh-wb-pane-meta' }, '请在会话中处理')),
   toast !== '' ? h('div', { className: 'dsh-wb-toast', role: 'alert' }, toast) : null,
   h('div', { className: 'dsh-wb-chat' },
     entry.ready
@@ -922,10 +1019,15 @@ function dockAddress(face, parentId, entry) {
 }
 
 function DockRow({
-  entry, parentId, face, archived, values, stopRequest, confirming, busy, onOpen, onStop, onRefresh,
+  entry, parentId, face, archived, values, confirming, busy, onOpen, onRefresh,
   onArchive, onUnarchive, onAskArchive, onCancelArchive,
 }) {
   const running = entry.activity === 'running'
+  const [stopRequest, onStop] = useTurnStop(running, () => {
+    const address = dockAddress(face, parentId, entry)
+    if (address === undefined) throw new Error('宿主没有发布这个子会话的可寻址地址')
+    return face.cancelChild(address)
+  }, () => face.refreshProjections(entry.id))
   const status = dockStatus(entry, values, archived, stopRequest)
   const backend = backendLabel(providerOf(values))
   const summary = latestOutputLine(values)
@@ -1003,16 +1105,9 @@ function DockBody(props) {
     return normalizeCatalog(projected ?? legacy, id => state.byId?.[id]?.running === true)
   }, [state.projectionsBySession, state.subagentsByParent, state.byId, parentId])
 
-  const archiveRef = useRef(null)
-  if (archiveRef.current === null) archiveRef.current = new ArchiveStore(face)
-  const archive = archiveRef.current
-  const archived = useSyncExternalStore(
-    useCallback(listener => archive.subscribe(listener), [archive]),
-    useCallback(() => archive.getSnapshot(), [archive]),
-    useCallback(() => archive.getSnapshot(), [archive]),
-  )
+  const archive = face.archive
+  const archived = useSyncExternalStore(archive.subscribe, archive.getSnapshot, archive.getSnapshot)
 
-  const [stopRequests, setStopRequests] = useState({})
   const [confirming, setConfirming] = useState('')
   const [busyId, setBusyId] = useState('')
   const [refreshing, setRefreshing] = useState(false)
@@ -1025,45 +1120,24 @@ function DockBody(props) {
   const parentTitle = parentSummary?.displayTitle || parentSummary?.title
     || (parentId === '' ? '未选择主会话' : shortId(parentId, 12))
 
-  const catalogKey = catalog.map(entry => `${entry.id}:${entry.mode}:${entry.activity}`).join('|')
-  const runningNow = useMemo(
-    () => new Set(activeRows.filter(entry => entry.activity === 'running').map(entry => entry.id)),
-    [activeRows],
-  )
-  const lastRunningRef = useRef(runningNow)
-  useEffect(() => {
-    // A child that starts a new turn after a stop cleared its request; otherwise
-    // the old "stopping" chip would describe work it already finished.
-    const previous = lastRunningRef.current
-    setStopRequests(current => {
-      let changed = false
-      const next = { ...current }
-      for (const id of Object.keys(next)) {
-        if (runningNow.has(id) && !previous.has(id) && next[id]?.phase === 'accepted') {
-          delete next[id]
-          changed = true
-        }
-      }
-      return changed ? next : current
-    })
-    lastRunningRef.current = runningNow
-  }, [runningNow])
+  // A refresh can itself publish new list objects. Only a change in the
+  // requested ids (not new object identities) should start another request.
+  const refreshIds = JSON.stringify(activeRows.filter(row => row.local).map(row => row.id).sort())
   const refresh = useCallback(async () => {
     if (parentId === '') return
     setRefreshing(true)
     try {
       const tasks = [face.refreshProjections(parentId)]
-      for (const entry of activeRows) {
-        if (!entry.local) continue
-        tasks.push(face.refreshProjections(entry.id))
-      }
-      await Promise.allSettled(tasks)
+      for (const id of JSON.parse(refreshIds)) tasks.push(face.refreshProjections(id))
+      const results = await Promise.allSettled(tasks)
+      const failure = results.find(result => result.status === 'rejected')
+      if (failure) setToast(normalizeError(failure.reason))
     } catch (error) {
       setToast(normalizeError(error))
     } finally {
       setRefreshing(false)
     }
-  }, [face, parentId, activeRows])
+  }, [face, parentId, refreshIds])
 
   useEffect(() => {
     if (parentId === '') return
@@ -1071,14 +1145,13 @@ function DockBody(props) {
     const onChange = () => { if (document.visibilityState === 'visible') void refresh() }
     document.addEventListener('visibilitychange', onChange)
     return () => { document.removeEventListener('visibilitychange', onChange) }
-    // catalogKey is the identity that actually changes the child projection set.
-  }, [refresh, parentId, catalogKey])
+  }, [refresh, parentId])
 
   useEffect(() => {
     // A row that leaves the catalog or gets archived cannot keep a stale confirmation.
     if (confirming === '') return
-    if (!catalog.some(entry => entry.id === confirming)) setConfirming('')
-  }, [catalogKey, confirming, catalog])
+    if (!activeRows.some(entry => entry.id === confirming)) setConfirming('')
+  }, [confirming, activeRows])
 
   const openChild = async entry => {
     if (!entry.local) return
@@ -1086,21 +1159,6 @@ function DockBody(props) {
     if (address === undefined) { setToast('宿主没有发布这个子会话的可寻址地址'); return }
     const result = await face.openSidebar(address)
     if (!result.ok) setToast(result.error)
-  }
-
-  const stopChild = async entry => {
-    const address = dockAddress(face, parentId, entry)
-    if (address === undefined) { setToast('宿主没有发布这个子会话的可寻址地址'); return }
-    const at = Date.now()
-    setStopRequests(previous => ({ ...previous, [entry.id]: { phase: 'requesting', at } }))
-    const result = await face.cancelChild(address)
-    if (result && result.ok === false) {
-      setStopRequests(previous => ({ ...previous, [entry.id]: { phase: 'error', at, message: normalizeError(result.error) } }))
-      setToast(normalizeError(result.error))
-      return
-    }
-    setStopRequests(previous => ({ ...previous, [entry.id]: { phase: 'accepted', at } }))
-    void face.refreshProjections(entry.id)
   }
 
   const refreshChild = async entry => {
@@ -1114,7 +1172,10 @@ function DockBody(props) {
       const result = await archive.archive(entry.id, entry.activity === 'running')
       if (!result.ok) { setToast(result.error); return }
       setConfirming('')
-      if (result.localOnly === true) setToast('宿主没有会话归档接口；已仅在本机工作台隐藏。')
+      if (result.localOnly) {
+        const where = result.persisted ? '仅在本机工作台隐藏' : '暂时隐藏，刷新后会重新显示'
+        setToast(`宿主没有会话归档接口；${where}。${entry.activity === 'running' ? '任务仍在运行。' : ''}`)
+      } else setToast('')
     } finally {
       setBusyId('')
     }
@@ -1125,7 +1186,7 @@ function DockBody(props) {
     try {
       const result = await archive.unarchive(entry.id)
       if (!result.ok) setToast(result.error)
-      else if (result.localOnly === true) setToast('宿主没有会话归档接口；已只清理本机隐藏记录。')
+      else if (result.localOnly) setToast(result.persisted ? '已清理本机隐藏记录。' : '本次已恢复，本机隐藏记录未能写入。')
     } finally {
       setBusyId('')
     }
@@ -1155,17 +1216,15 @@ function DockBody(props) {
           h('b', null, parentId === '' ? '先打开一个对话' : '这个主会话还没有子会话'),
           parentId === '' ? '工作台会跟随当前对话；打开一个会话后这里会实时出现它的子会话。' : '在主对话里派工后，这里会实时出现子会话。')
         : activeRows.map(entry => h(DockRow, {
-          key: entry.id,
+          key: JSON.stringify([parentId, entry.id]),
           entry,
           parentId,
           face,
           archived: false,
           values: projectionValuesOf(state, entry.id),
-          stopRequest: stopRequests[entry.id],
           confirming: confirming === entry.id,
           busy: busyId === entry.id,
           onOpen: () => openChild(entry),
-          onStop: () => stopChild(entry),
           onRefresh: () => refreshChild(entry),
           onArchive: () => archiveChild(entry),
           onUnarchive: () => unarchiveChild(entry),
@@ -1184,11 +1243,9 @@ function DockBody(props) {
             face,
             archived: true,
             values: projectionValuesOf(state, entry.id),
-            stopRequest: undefined,
             confirming: false,
             busy: busyId === entry.id,
             onOpen: () => openChild(entry),
-            onStop: () => {},
             onRefresh: () => refreshChild(entry),
             onArchive: () => {},
             onUnarchive: () => unarchiveChild(entry),
@@ -1197,7 +1254,7 @@ function DockBody(props) {
           })))
         : null),
     h('div', { className: 'dsh-wb-dock-foot' },
-      '「删除」= 归档：durable 且可恢复，不删除任何文件。唯一数据来源：宿主 subagentCatalog / Workspace 归档集。'))
+      '归档不会删除文件。宿主不支持归档时只在工作台隐藏，不会停止任务。'))
 }
 
 // ---- workbench ------------------------------------------------------------------
@@ -1222,14 +1279,8 @@ function Workbench({
   )
   useEffect(() => () => { pool.releaseAll() }, [pool])
 
-  const archiveRef = useRef(null)
-  if (archiveRef.current === null) archiveRef.current = new ArchiveStore(face)
-  const archive = archiveRef.current
-  const archived = useSyncExternalStore(
-    useCallback(listener => archive.subscribe(listener), [archive]),
-    useCallback(() => archive.getSnapshot(), [archive]),
-    useCallback(() => archive.getSnapshot(), [archive]),
-  )
+  const archive = face.archive
+  const archived = useSyncExternalStore(archive.subscribe, archive.getSnapshot, archive.getSnapshot)
 
   const currentRoot = useMemo(() => rootSessionId(current, id => ({
     parentId: state.byId?.[id]?.parentId,
@@ -1259,25 +1310,12 @@ function Workbench({
     if (storage !== null) writeWorkbenchState(storage, store)
   }, [store])
 
-  const refresh = useCallback(async () => {
-    if (parentId === '') return
-    setRefreshing(true)
-    setToast('')
-    try {
-      await face.refreshProjections(parentId)
-      for (const id of parentState.openIds) await face.refreshProjections(id)
-    } catch (error) {
-      setToast(normalizeError(error))
-    } finally {
-      setRefreshing(false)
-    }
-  }, [face, parentId, parentState.openIds])
-
   useEffect(() => {
     if (parentId === '') return
     setToast('')
-    void face.refreshProjections(parentId)
-    const onChange = () => { if (document.visibilityState === 'visible') void face.refreshProjections(parentId) }
+    const load = () => face.refreshProjections(parentId).catch(error => setToast(normalizeError(error)))
+    void load()
+    const onChange = () => { if (document.visibilityState === 'visible') void load() }
     document.addEventListener('visibilitychange', onChange)
     return () => { document.removeEventListener('visibilitychange', onChange) }
   }, [face, parentId])
@@ -1327,9 +1365,25 @@ function Workbench({
     pool.sync(parentId, openIds, addressFor)
   }, [pool, parentId, wantedKey, addressFor, openIds])
 
+  const refresh = useCallback(async () => {
+    if (parentId === '') return
+    pool.retry(parentId, openIds, addressFor)
+    setRefreshing(true)
+    setToast('')
+    try {
+      await face.refreshProjections(parentId)
+      for (const id of openIds) await face.refreshProjections(id)
+    } catch (error) {
+      setToast(normalizeError(error))
+    } finally {
+      setRefreshing(false)
+    }
+  }, [face, parentId, openIds, pool, addressFor])
+
   const focusPane = index => {
     const id = openIds[index]
     if (id === undefined) return
+    setToast('')
     setStore(updateParentState(store, parentId, { focusedPane: index === 1 ? 1 : 0, activeId: id }))
   }
   const selectChild = id => {
@@ -1338,6 +1392,7 @@ function Workbench({
       setToast('外部子代理没有本地会话，不能在工作台里续聊。')
       return
     }
+    setToast('')
     const placed = placeInPane(openIds, id, parentState.focusedPane, MAX_PANES)
     setStore(updateParentState(store, parentId, {
       openIds: placed.openIds,
@@ -1358,7 +1413,7 @@ function Workbench({
   const restoreChild = async entry => {
     const result = await archive.unarchive(entry.id)
     if (!result.ok) setToast(result.error)
-    else if (result.localOnly === true) setToast('宿主没有会话归档接口；已只清理本机隐藏记录。')
+    else if (result.localOnly) setToast(result.persisted ? '已清理本机隐藏记录。' : '本次已恢复，本机隐藏记录未能写入。')
     else setToast('')
   }
   const toggleLayout = () => {
@@ -1388,21 +1443,29 @@ function Workbench({
   }, [state.ids, state.byId])
 
   const paneEntries = openIds.map(id => ({ id, entry: catalogById.get(id), runtime: pool.get(id) }))
+  // Hide rather than unmount the second view. Both references are retained
+  // in focus mode, and each native composer owns its own unsent draft.
+  const focused = parentState.focusedPane === 1 && paneEntries.length > 1 ? 1 : 0
+  const hiddenAt = index => parentState.layout === 'focus' && index !== focused
   const renderPane = (pane, index) => {
     const runtime = pane.runtime
     if (runtime === undefined || runtime === null) {
-      return h('div', { className: 'dsh-wb-placeholder', key: `pane-${index}` },
+      return h('div', { className: 'dsh-wb-placeholder', key: `pane-${index}`, hidden: hiddenAt(index) },
         h('div', null, h('b', null, '正在准备这个子会话'), '保留引用并恢复历史…'))
     }
-    if (runtime.reference === null || runtime.session === null) {
-      return h('div', { className: 'dsh-wb-placeholder', key: `pane-${index}` },
-        h('div', null, h('b', null, '无法打开子会话'), runtime.error || '宿主没有返回可用绑定'))
+    if (runtime.error || runtime.reference === null || runtime.session === null) {
+      return h('div', { className: 'dsh-wb-placeholder', key: `pane-${index}`, hidden: hiddenAt(index) },
+        h('div', { role: 'alert' }, h('b', null, '无法打开子会话'),
+          h('p', null, runtime.error || '宿主没有返回可用绑定'),
+          h('button', { type: 'button', className: 'dsh-wb-btn',
+            onClick: () => pool.retry(parentId, openIds, addressFor, pane.id) }, '重试')))
     }
-    return h(SessionProvider, { key: `${pane.id}-${index}`, session: runtime.reference },
+    return h(SessionProvider, { key: JSON.stringify([parentId, pane.id]), session: runtime.reference },
       h(Pane, {
         entry: { ...pane.entry, ...runtime, id: pane.id },
         index,
         active: parentState.activeId === pane.id,
+        hidden: hiddenAt(index),
         face,
         useSessionStatus,
         useSessions,
@@ -1416,7 +1479,7 @@ function Workbench({
   for (let index = 0; index < MAX_PANES; index += 1) {
     const pane = paneEntries[index]
     panes.push(pane === undefined
-      ? h('div', { className: 'dsh-wb-placeholder', key: `empty-${index}` },
+      ? h('div', { className: 'dsh-wb-placeholder', key: `empty-${index}`, hidden: hiddenAt(index) },
         h('div', null, h('b', null, index === 0 ? '选择一个子会话' : '第二个位置空着'), '从左栏点击任意子会话，即可在这里打开并续聊。'))
       : renderPane(pane, index))
   }
@@ -1514,15 +1577,15 @@ function Workbench({
               onClick: () => selectChild(pane.id),
             }, h(Dot, { tone: pane.entry?.activity === 'running' ? 'ok' : 'muted' }), h('span', null, pane.entry?.label || shortId(pane.id))))),
         h('div', { className: 'dsh-wb-panes', 'data-layout': parentState.layout },
-          parentState.layout === 'focus'
-            ? [panes[parentState.focusedPane === 1 && paneEntries.length > 1 ? 1 : 0]]
-            : panes))))
+          panes))))
 }
 
 // ---- plugin face / registration -------------------------------------------------
 
 function createFace(ctx) {
+  let archive
   const face = {
+    get archive() { return archive ??= new ArchiveStore(face) },
     listSnapshot: () => ctx.sessions.list.getSnapshot(),
     subscribeList: listener => ctx.sessions.list.subscribe(listener),
     subagentAddress: id => {
@@ -1651,8 +1714,8 @@ function createFace(ctx) {
         if (!workspaces || typeof workspaces.archiveSession !== 'function') {
           return { ok: false, missing: true, error: '当前宿主没有工作区归档服务' }
         }
-        await workspaces.archiveSession(sessionId, options)
-        return { ok: true }
+        const result = await workspaces.archiveSession(sessionId, options)
+        return result?.ok === false ? { ok: false, error: normalizeError(result.error) } : { ok: true }
       } catch (error) {
         return { ok: false, error: normalizeError(error) }
       }
@@ -1661,10 +1724,10 @@ function createFace(ctx) {
       try {
         const workspaces = ctx.workspaces ?? ctx.get?.('workspaces')
         if (!workspaces || typeof workspaces.unarchiveSession !== 'function') {
-          return { ok: false, missing: true, error: '当前宿主没有工作区归档服务' }
+          return { ok: false, missing: true, error: '当前宿主没有恢复接口，请在工作区恢复这个会话。' }
         }
-        await workspaces.unarchiveSession(sessionId)
-        return { ok: true }
+        const result = await workspaces.unarchiveSession(sessionId)
+        return result?.ok === false ? { ok: false, error: normalizeError(result.error) } : { ok: true }
       } catch (error) {
         return { ok: false, error: normalizeError(error) }
       }

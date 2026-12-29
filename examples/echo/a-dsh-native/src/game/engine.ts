@@ -101,11 +101,11 @@ function storeMuted(muted: boolean): void {
 export function createGame(options: CreateGameOptions): EchoGame {
   const audio = createAudio();
   const renderer = createRenderer(options.canvas);
-  const input = createInput();
 
   let levelIndex = 0;
   let world: WorldState = createWorld(getLevel(0));
   let screen: ScreenName = 'title';
+  const input = createInput(() => screen === 'play');
   let introLeft = 0;
 
   let accumulator = 0;
@@ -285,6 +285,7 @@ export function createGame(options: CreateGameOptions): EchoGame {
       start();
       return;
     }
+    input.clear();
     world = createWorld(getLevel(levelIndex));
     screen = 'play';
     introLeft = 0;
@@ -509,8 +510,8 @@ export function createGame(options: CreateGameOptions): EchoGame {
   }
 
   function onKeyDown(event: KeyboardEvent): void {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
     audio.unlock();
-    if (event.repeat) return;
     if (event.code === 'KeyM') {
       event.preventDefault();
       toggleMute();
@@ -629,6 +630,7 @@ export function createGame(options: CreateGameOptions): EchoGame {
     },
     loadLevel(index: number): void {
       if (index < 0 || index >= LEVELS.length) return;
+      input.clear();
       levelIndex = index;
       world = createWorld(getLevel(index));
       screen = 'intro';

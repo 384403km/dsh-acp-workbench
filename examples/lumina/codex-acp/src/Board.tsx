@@ -90,6 +90,7 @@ export default function Board(props: Props) {
   const target = useRef<{ point: Vec; kind: 'hit' | 'probe' } | null>(null)
   const readKey = useRef('')
   const lastMetric = useRef(0)
+  const pendingMetrics = useRef<Metrics | null>(null)
   const size = useRef({ width: 0, height: 0 })
   const schedule = () => {
     if (frame.current) return
@@ -147,9 +148,13 @@ export default function Board(props: Props) {
         paint(canvas, view, p.elements, result.segments, { exposure: p.exposure, selection: selectedId, interaction: hit, probe, gallery: p.observing })
         lastPaint.current = { result, selected: selectedId, hit, probe, exposure: p.exposure, observing: p.observing }
       }
-      if (recalculate && (start - lastMetric.current > 160 || !lastMetric.current || !gesture.current)) {
+      if (recalculate) {
+        pendingMetrics.current = { emitted: result.emitted, segments: result.segments.length, truncated: result.truncated, ms: performance.now() - start }
+      }
+      if (pendingMetrics.current && (start - lastMetric.current > 160 || !lastMetric.current || !gesture.current)) {
         lastMetric.current = start
-        p.metrics({ emitted: result.emitted, segments: result.segments.length, truncated: result.truncated, ms: performance.now() - start })
+        p.metrics(pendingMetrics.current)
+        pendingMetrics.current = null
       }
     }
     const canvas = latest.current.canvasRef.current
@@ -254,6 +259,8 @@ export default function Board(props: Props) {
 
   const end = (event: PointerEvent<HTMLCanvasElement>) => {
     gesture.current = null
+    // Publish the last throttled reading even when the final move already painted.
+    if (pendingMetrics.current) schedule()
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
     event.currentTarget.style.cursor = props.measuring ? 'crosshair' : 'default'
   }

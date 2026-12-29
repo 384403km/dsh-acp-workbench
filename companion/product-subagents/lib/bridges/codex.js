@@ -1,4 +1,4 @@
-import { runCommand } from '../run.js'
+import { runJsonTurn } from '../run.js'
 
 /**
  * Codex bridge: one `codex exec --json` invocation per message. The first
@@ -34,78 +34,41 @@ export function createCodexBridge(options = {}) {
       if (remote.threadId) {
         args.push('resume', remote.threadId)
       }
-      args.push(task)
-      remote.progress = { ...remote.progress, busySince: Date.now(), stage: 'codex running', receivedChars: 0 }
-      // allowNonZero: codex reflects a failed turn in its exit code, and its
-      // JSONL error events are the authoritative diagnosis — parse them first.
-      let lineBuffer = ''
-      const { stdout, stderr, code } = await runCommand(command, args, {
-        env,
-        signal,
-        cwd,
-        timeoutMs,
-        allowNonZero: true,
-        onStdout: (chunk) => {
-          remote.progress = {
-            ...remote.progress,
-            lastChunkAt: Date.now(),
-            receivedChars: (remote.progress.receivedChars || 0) + chunk.length,
-          }
-          // Capture the thread id INCREMENTALLY (thread.started is the first
-          // event, so even an interrupted submission keeps the id and the next
-          // submission can resume the same thread — the late-capture bug class
-          // that hit the claude bridge must not apply here).
-          lineBuffer += chunk
-          let nl
-          while ((nl = lineBuffer.indexOf('\n')) >= 0) {
-            const line = lineBuffer.slice(0, nl).trim()
-            lineBuffer = lineBuffer.slice(nl + 1)
-            if (!line) continue
-            let event
-            try {
-              event = JSON.parse(line)
-            } catch {
-              continue
-            }
-            if (event && event.type === 'thread.started' && typeof event.thread_id === 'string' && !remote.threadId) {
-              remote.threadId = event.thread_id
-            }
-          }
-        },
-      })
-      remote.progress = { ...remote.progress, busySince: undefined, lastChunkAt: Date.now(), stage: 'answer received' }
+      // Both exec and exec resume accept '-' as the explicit stdin prompt.
+      args.push('-')
       let text = ''
-      let threadId = remote.threadId
-      for (const line of stdout.split('\n')) {
-        if (!line.trim()) continue
-        let event
-        try {
-          event = JSON.parse(line)
-        } catch {
-          continue
+      let diagnostic
+      let started = false
+      let completed = false
+      const options = { env, signal, cwd, timeoutMs, input: task }
+      const { stdout, stderr, code } = await runJsonTurn(remote, command, args, options, event => {
+        const { type, payload = {} } = event
+        // Capture session identity as the stream begins, including older CLI shapes.
+        const id = type === 'thread.started' ? event.thread_id : type === 'thread_started' ? payload?.thread_id : undefined
+        if (typeof id === 'string' && id) {
+          if (remote.threadId && remote.threadId !== id) throw new Error('codex thread ID changed unexpectedly')
+          remote.threadId = id
         }
-        const type = event && event.type
-        const payload = (event && event.payload) || {}
-        // codex-cli 0.147+ emits dotted top-level events: thread.started
-        // {thread_id}, item.completed {item:{type:'agent_message',text}},
-        // turn.completed {usage}. Older shapes used thread_started /
-        // agent_message / run_result with a payload wrapper — kept as fallback.
-        if (type === 'thread.started' && typeof event.thread_id === 'string') threadId = event.thread_id
-        if (type === 'item.completed' && event.item && event.item.type === 'agent_message' && typeof event.item.text === 'string') text += event.item.text
-        if (type === 'thread_started' && typeof payload.thread_id === 'string') threadId = payload.thread_id
-        if (type === 'agent_message' && typeof payload.text === 'string') text += payload.text
-        if (type === 'run_result' && typeof payload.result === 'string') text = payload.result
-        // Surface codex's own failures (usage limits, auth, tool errors) even
-        // when the process still exits 0.
-        if (type === 'error' && typeof event.message === 'string') throw new Error(`codex: ${event.message}`)
-        if (type === 'turn.failed' && event.error && typeof event.error.message === 'string') throw new Error(`codex: ${event.error.message}`)
-      }
-      if (code !== 0 && !text) throw new Error(`codex exited ${code}: ${(stderr || stdout).slice(0, 400)}`)
-      if (!text) {
+        if (type === 'turn.started') started = true
+        if (type === 'turn.completed') completed = true
+        if (type === 'item.completed' && event.item?.type === 'agent_message' && typeof event.item.text === 'string') {
+          if (event.item.phase === 'final_answer') text = event.item.text
+          else if (event.item.phase !== 'commentary') text += event.item.text
+        }
+        if (type === 'agent_message' && typeof payload?.text === 'string') text += payload.text
+        if (type === 'run_result' && typeof payload?.result === 'string') text = payload.result
+        // Transport retries may report an error before a successful turn.completed.
+        if (type === 'error' && typeof event.message === 'string') diagnostic = event.message
+        if (type === 'turn.failed') throw new Error(`codex: ${event.error?.message || 'turn failed'}`)
+      })
+      if (diagnostic && (!completed || code !== 0)) throw new Error(`codex: ${diagnostic}`)
+      if (code !== 0) throw new Error(`codex exited ${code}: ${(stderr || stdout).slice(0, 400)}`)
+      if (started && !completed) throw new Error('codex returned an incomplete turn')
+      if (!text && !completed) {
         const plain = stdout.split('\n').filter((l) => l.trim() && !l.trim().startsWith('{')).join('\n').trim()
         if (plain) text = plain
+        else throw new Error('codex returned no final result')
       }
-      remote.threadId = threadId
       return { text, stopReason: 'completed' }
     },
     async reconnect(sessionId) {

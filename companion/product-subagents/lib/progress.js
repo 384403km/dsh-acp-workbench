@@ -1,4 +1,20 @@
-import { recoverRemoteSessionId } from './bindings.js'
+import { isTaskMessage, productResult, recoverRemoteSessionId, sessionEvents } from './bindings.js'
+
+const eventData = event => event.payload ?? event.data ?? event.body ?? {}
+
+function eventTime(event) {
+  const value = event.timestamp ?? event.time
+  if (typeof value !== 'number' && typeof value !== 'string') return undefined
+  return Number.isFinite(new Date(value).getTime()) ? value : undefined
+}
+
+function submittedTask(payload) {
+  let args = payload.args ?? payload.arguments ?? payload
+  if (typeof args === 'string') {
+    try { args = JSON.parse(args) } catch { return undefined }
+  }
+  return typeof args?.task === 'string' ? args.task : undefined
+}
 
 /**
  * Fold the tail of one child session's durable events into a compact progress
@@ -7,8 +23,8 @@ import { recoverRemoteSessionId } from './bindings.js'
  * (from the PRODUCT_SESSION marker the bridge tool echoes in every result).
  * Schema-tolerant: unknown event shapes are skipped, never thrown on.
  */
-export function foldProgress(session) {
-  const events = session && session.events
+export function foldProgress(session, answerLimit = 300) {
+  const events = sessionEvents(session)
   if (!Array.isArray(events)) return null
   const out = {
     turn: undefined,
@@ -21,15 +37,19 @@ export function foldProgress(session) {
   for (let i = start; i < events.length; i += 1) {
     const event = events[i]
     if (!event || typeof event.type !== 'string') continue
-    const ts = event.timestamp ?? event.time ?? undefined
-    const payload = (event && event.payload) || {}
+    const ts = eventTime(event)
+    const payload = eventData(event)
     switch (event.type) {
       case 'turn/start': {
+        out.lastAnswer = undefined
+        out.lastTask = undefined
+        out.stopReason = undefined
         if (typeof payload.turn === 'number') out.turn = payload.turn
         if (ts !== undefined) out.lastActivityAt = ts
         break
       }
       case 'turn/end': {
+        out.stopReason = payload.reason?.kind ?? payload.stopReason
         if (ts !== undefined) out.lastActivityAt = ts
         break
       }
@@ -38,26 +58,33 @@ export function foldProgress(session) {
         if (ts !== undefined) out.lastActivityAt = ts
         break
       }
+      case 'user/message': {
+        // Direct ACP turns have no product_submit call.
+        if (isTaskMessage(payload)) out.lastTask = messageText(payload)?.slice(0, 300)
+        if (ts !== undefined) out.lastActivityAt = ts
+        break
+      }
       case 'assistant/message': {
         const text = messageText(payload)
         if (text) {
-          out.lastAnswer = text.slice(0, 300)
+          out.lastAnswer = text.slice(0, answerLimit)
           if (ts !== undefined) out.lastActivityAt = ts
         }
         break
       }
       case 'tool/call': {
         if (payload && payload.name === 'product_submit') {
-          const task = extractString(payload, 'task')
+          const task = submittedTask(payload)
           if (task) out.lastTask = task.slice(0, 300)
         }
         if (ts !== undefined) out.lastActivityAt = ts
         break
       }
       case 'tool/result': {
-        const text = extractAnyText(payload)
-        if (text) {
-          out.lastAnswer = text.slice(0, 300)
+        const result = productResult(events, i)
+        const text = messageText(result) ?? (typeof result === 'string' ? result : result?.text)
+        if (typeof text === 'string' && text) {
+          out.lastAnswer = text.slice(0, answerLimit)
           if (ts !== undefined) out.lastActivityAt = ts
         }
         break
@@ -66,7 +93,7 @@ export function foldProgress(session) {
         break
     }
   }
-  const marker = recoverRemoteSessionId(session)
+  const marker = recoverRemoteSessionId({ events })
   if (marker) {
     out.product = marker.product
     out.remoteSessionId = marker.sessionId
@@ -81,7 +108,7 @@ export function foldProgress(session) {
  * stream events are skipped so the trace stays readable.
  */
 export function foldTrace(session, max = 12) {
-  const events = session && session.events
+  const events = sessionEvents(session)
   if (!Array.isArray(events)) return []
   const trace = []
   for (let i = events.length - 1; i >= 0 && trace.length < max; i -= 1) {
@@ -94,8 +121,8 @@ export function foldTrace(session, max = 12) {
 }
 
 function compactEvent(event) {
-  const timestamp = event.timestamp ?? event.time
-  const payload = (event && event.payload) || {}
+  const timestamp = eventTime(event)
+  const payload = eventData(event)
   let brief
   switch (event.type) {
     case 'turn/start':
@@ -108,8 +135,9 @@ function compactEvent(event) {
       brief = `step ${payload.turn}.${payload.step}`
       break
     case 'tool/call': {
-      if (payload.name === 'product_submit' && payload.args && typeof payload.args.task === 'string') {
-        brief = `product_submit: ${payload.args.task.slice(0, 80)}`
+      const task = payload.name === 'product_submit' && submittedTask(payload)
+      if (task) {
+        brief = `product_submit: ${task.slice(0, 80)}`
       } else {
         brief = `tool ${payload.name || '?'}`
       }
@@ -128,7 +156,7 @@ function compactEvent(event) {
 
 /** Best-effort token usage fold from assistant/message payloads. */
 export function foldTokenUsage(session) {
-  const events = session && session.events
+  const events = sessionEvents(session)
   if (!Array.isArray(events)) return undefined
   let input = 0
   let output = 0
@@ -137,13 +165,16 @@ export function foldTokenUsage(session) {
   for (let i = start; i < events.length; i += 1) {
     const event = events[i]
     if (!event || event.type !== 'assistant/message') continue
-    const payload = (event.payload) || {}
+    const payload = eventData(event)
     const message = payload.message || payload
-    const usage = message.usage || payload.usage
+    const usage = payload.usage ?? message.usage
     if (!usage || typeof usage !== 'object') continue
-    if (typeof usage.input_tokens === 'number') input += usage.input_tokens
-    if (typeof usage.output_tokens === 'number') output += usage.output_tokens
-    if (typeof usage.cache_read_input_tokens === 'number') cacheRead += usage.cache_read_input_tokens
+    const inCount = usage.inputTokens ?? usage.input_tokens
+    const outCount = usage.outputTokens ?? usage.output_tokens
+    const cacheCount = usage.cacheReadTokens ?? usage.cache_read_input_tokens
+    if (Number.isFinite(inCount)) input += inCount
+    if (Number.isFinite(outCount)) output += outCount
+    if (Number.isFinite(cacheCount)) cacheRead += cacheCount
   }
   if (input === 0 && output === 0 && cacheRead === 0) return undefined
   return { inputTokens: input, outputTokens: output, cacheReadInputTokens: cacheRead }
@@ -158,31 +189,4 @@ function messageText(payload) {
     .map((b) => b.text)
     .join('\n')
   return text || undefined
-}
-
-function extractString(value, key) {
-  if (!value || typeof value !== 'object') return undefined
-  if (typeof value[key] === 'string') return value[key]
-  for (const k of Object.keys(value)) {
-    const v = value[k]
-    if (v && typeof v === 'object') {
-      const result = extractString(v, key)
-      if (result) return result
-    }
-  }
-  return undefined
-}
-
-function extractAnyText(value) {
-  if (typeof value === 'string') return value
-  if (!value || typeof value !== 'object') return undefined
-  for (const k of Object.keys(value)) {
-    const v = value[k]
-    if (typeof v === 'string' && v.length > 4) return v
-    if (v && typeof v === 'object') {
-      const result = extractAnyText(v)
-      if (result) return result
-    }
-  }
-  return undefined
 }

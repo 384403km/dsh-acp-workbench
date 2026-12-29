@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-agent-workbench",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "description": "A split-pane DSH client workbench over the host's native subagent catalog: two live child conversations, direct continuation, queue/steer, stop, approvals, and durable restore.",
   "type": "module",
@@ -39,12 +39,19 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "node scripts/check.mjs",
-    "test": "node test/core.test.mjs && node test/registration.test.mjs && node test/render.test.mjs && node scripts/check.mjs"
+    "test:companion": "npm --prefix companion/product-subagents run lint && npm --prefix companion/product-subagents test",
+    "test:browser": "node test/browser/workbench.test.mjs",
+    "test:examples": "node --test examples/browser-smoke.cjs",
+    "test": "node test/core.test.mjs && node test/registration.test.mjs && node test/render.test.mjs && node test/lifecycle.test.mjs && node scripts/check.mjs"
   },
   "devDependencies": {
+    "@agentclientprotocol/sdk": "0.25.1",
+    "esbuild": "0.28.2",
     "jsdom": "29.1.1",
+    "playwright": "1.66.1",
     "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react-dom": "19.2.4",
+    "zod": "4.6.7"
   },
   "engines": {
     "node": ">=18"

@@ -252,17 +252,18 @@ function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const focus = event.target instanceof HTMLElement ? event.target : null;
-      if (focus?.closest('input,select,textarea,[contenteditable=true]')) return;
+      if (focus?.closest('input:not([type=range]),textarea,[contenteditable=true]')) return;
       const key = event.key.toLowerCase();
       if ((event.ctrlKey || event.metaKey) && key === 'z' && !event.shiftKey) {
         event.preventDefault(); undo(); return;
       }
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (key === 'delete' || key === 'backspace') {
-        event.preventDefault(); remove(); return;
-      }
       if (key === 'escape') {
         setImmersive(false); setTool('select'); bench.current?.clearMeasure(); return;
+      }
+      if (focus?.closest('input,select')) return;
+      if (key === 'delete' || key === 'backspace') {
+        event.preventDefault(); remove(); return;
       }
       if (key === 'm') toggleMeasure();
       if (key === '0') bench.current?.resetView();

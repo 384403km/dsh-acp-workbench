@@ -161,6 +161,8 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
     world = createWorld(def, index);
     resetLevel(world);
     phase = 'playing';
+    // A restart can arrive before the next fixed tick consumes Space.
+    commitLatch = false;
     accumulator = 0;
     levelStartAt = nowMs();
     if (resetRun) {
@@ -328,7 +330,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   }
 
   function onKeyDown(event: KeyboardEvent): void {
-    if (event.repeat) return;
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     audio.unlock();
     const key = event.key.toLowerCase();
     if (key === 'm') {
@@ -369,6 +371,7 @@ export function createEngine(canvas: HTMLCanvasElement): Engine {
   }
 
   function onBlur(): void {
+    commitLatch = false;
     keys.clear();
   }
 

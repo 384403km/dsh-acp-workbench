@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
  * `roles/` directory).
  *
  * Role schema:
- *   id             — stable identifier (file basename if omitted)
+ *   id             — stable identifier (file basename)
  *   description    — when to use this role (shown to the delegating model)
  *   provider       — product to delegate to ("" = caller chooses)
  *   permissionMode — "readonly" | "default" | "full" — applies to the REMOTE
@@ -18,25 +18,29 @@ import { fileURLToPath } from 'node:url'
  *   allowDelegation— whether the subagent may spawn its own subagents
  *   instructions   — extra instructions prepended to the product's task
  *
- * Unknown roles fall back to `general`; a missing general role is an error.
+ * Only an omitted role selects `general`. A typo must not grant its permissions.
  */
 export function createRoleLibrary(rolesDir) {
   let cache
 
   const load = () => {
     if (cache !== undefined) return cache
-    cache = {}
+    cache = Object.create(null)
     try {
       for (const file of readdirSync(rolesDir)) {
         if (!file.endsWith('.json')) continue
         const id = file.slice(0, -'.json'.length)
         try {
           const raw = JSON.parse(readFileSync(join(rolesDir, file), 'utf8'))
+          if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+          if (raw.permissionMode !== undefined && !['readonly', 'default', 'full'].includes(raw.permissionMode)) continue
+          if (raw.allowDelegation !== undefined && typeof raw.allowDelegation !== 'boolean') continue
+          if (['provider', 'instructions', 'description'].some(key => raw[key] !== undefined && typeof raw[key] !== 'string')) continue
           cache[id] = {
             id,
             description: raw.description || '',
             provider: raw.provider || '',
-            permissionMode: ['readonly', 'default', 'full'].includes(raw.permissionMode) ? raw.permissionMode : 'default',
+            permissionMode: raw.permissionMode ?? 'default',
             // delegation defaults ON for standard roles (like Claude Code's
             // general-purpose agents); an explicit `false` bans it (e.g. the
             // Explore role, which must never spawn subagents)
@@ -50,15 +54,15 @@ export function createRoleLibrary(rolesDir) {
     } catch {
       // roles dir missing → only the built-in fallbacks below
     }
-    // built-in fallback so a missing roles dir never breaks delegation
+    // A missing or malformed role library must not silently create a full-access role.
     if (!cache.general) {
       cache.general = {
         id: 'general',
-        description: '通用代理:处理其他所有任务,放开产品全部权限。',
+        description: '角色目录缺少有效的 general 配置；回退到只读，不允许继续委派。',
         provider: '',
-        permissionMode: 'full',
-        allowDelegation: true,
-        instructions: 'You are the general-purpose agent. Complete the task directly and thoroughly with full permissions.',
+        permissionMode: 'readonly',
+        allowDelegation: false,
+        instructions: 'Read-only fallback: inspect the task without modifying files or delegating.',
       }
     }
     return cache
@@ -68,10 +72,8 @@ export function createRoleLibrary(rolesDir) {
     list() {
       return Object.values(load())
     },
-    /** Resolve a role id; unknown ids fall back to `general`. */
-    get(id) {
-      const roles = load()
-      return roles[id] || roles.general || null
+    get(id = 'general') {
+      return load()[id] ?? null
     },
   }
 }

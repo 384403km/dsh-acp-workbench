@@ -7,8 +7,7 @@ description: 多代理派活与四路验收的决策层（ACP）。当任务该�
 
 **这套东西的问题从来不是能力，是「想不起来用」。** 所以本技能只有一件事：把「什么时候用」写成判据，而不是写成能力介绍。
 
-工作区：`C:\Users\jad21\Documents\deepseek-harness\default-workspace\acp\`
-规范：同目录上一级 `ACP-fourway-acceptance-spec-v0.3.md`（v0.1 / v0.2 保留，别覆盖）
+普通派活由 DSH 及已注册的后端提供。下文的四路验收是可选的外部工作流，不包含在这个仓库或插件包中。命令从含 `acp/tools/run_round.py` 的工作区根目录执行；如有配套规范，先读该工作区的 `ACP-fourway-acceptance-spec-v0.3.md`。工具链缺失时跳过这一段，不把缺失的结果写成通过。
 
 ---
 
@@ -24,7 +23,7 @@ description: 多代理派活与四路验收的决策层（ACP）。当任务该�
 
 ## 1. 派活决策表
 
-派之前先 `product_agents` 看一眼谁在线（当前本机：codex / cursor / antigravity / dsh 四家可用，claude-code 没装）。
+派之前先用 `product_agents` 查看本机实际注册的产品，用 `product_roles` 核对角色和权限。下面的 `subagent_*` 是部分宿主另外提供的快捷工具，不是本包注册的名字；没有快捷工具时用 `product_delegate`，明确传入可用的 `provider` 和所需的 `role`。
 
 | 症状（真实出现的任务长相） | 判据 | 走哪条 |
 |---|---|---|
@@ -39,7 +38,7 @@ description: 多代理派活与四路验收的决策层（ACP）。当任务该�
 
 **硬阈值（省得每次纠结）**：预计改动 ≥3 个文件 或 干活 >10 分钟 或 要跑构建/测试 → 派；单文件、几十行以内、一句话能说清的 → 自己干。
 
-⚠️ **`code-review` / `explore` 两个 role 默认绑 claude-code，本机没装**（`command "claude" not found`）。用它们必须显式传 `provider: "codex"`，否则直接失败。嫌麻烦就用 `subagent_codex` 加一句只读约束。
+`code-review` / `explore` 默认指向 `claude-code`。若它不可用，就显式指定其他支持对应权限的后端，例如 `provider: "codex"`。只读任务用只读角色，不以口头约束代替权限设置。
 
 ---
 
@@ -80,7 +79,7 @@ description: 多代理派活与四路验收的决策层（ACP）。当任务该�
 4. **一键跑完**：
 
 ```powershell
-cd C:\Users\jad21\Documents\deepseek-harness\default-workspace
+if (-not (Test-Path -LiteralPath ".\acp\tools\run_round.py")) { throw "请先进入已配好外部验收工具的工作区" }
 python -X utf8 acp\tools\run_round.py --raw raw\FOUR-DSH-29.md --raw raw\FOUR-AGY-29.md `
   --raw raw\FOUR-CURSOR-29.md --raw raw\FOUR-CODEX-29.md `
   --round R20261201-01 --topic "题面" --topic-rule templates\topic-rule.json

@@ -194,7 +194,6 @@ function updateHunters(world: World): boolean {
 
     if (!world.dead && dist2(hunter.x, hunter.y, world.player.x, world.player.y) < (PLAYER_RADIUS + HUNTER_RADIUS) ** 2) {
       world.dead = true;
-      world.events.push({ name: 'death', x: world.player.x, y: world.player.y, value: 0.6 });
       sealEcho(world, 'death');
       resetLoop(world);
       return true;
@@ -265,7 +264,6 @@ function updateBeams(world: World): boolean {
     if (liveHit && !world.dead) {
       world.events.push({ name: 'beamHit', x: world.player.x, y: world.player.y, value: 1 });
       world.dead = true;
-      world.events.push({ name: 'death', x: world.player.x, y: world.player.y, value: 0.9 });
       sealEcho(world, 'death');
       resetLoop(world);
       return true;

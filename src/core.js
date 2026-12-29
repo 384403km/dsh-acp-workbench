@@ -340,7 +340,9 @@ export function foldTranscript(entries, options = {}) {
     synthetic += 1
     const stored = { key: `n${synthetic}`, ...node }
     nodes.push(stored)
-    if (nodes.length > limit * 2) nodes.splice(0, nodes.length - limit)
+    // Pending attempts can disappear together on the next final message.
+    const retain = limit + liveByAttempt.size
+    if (nodes.length > retain + limit) nodes.splice(0, nodes.length - retain)
     return stored
   }
   const findTool = callId => {
@@ -402,11 +404,13 @@ export function foldTranscript(entries, options = {}) {
       case 'assistant/message': {
         clearLive()
         const parts = messageParts(data.message && data.message.content)
-        if (parts.text === '' && parts.reasoning === '' && parts.tools.length === 0) break
+        if (!parts.text && !parts.reasoning && !parts.tools.length && !parts.images && !parts.files) break
         const node = {
           kind: 'assistant',
           text: parts.text,
           reasoning: parts.reasoning,
+          images: parts.images,
+          files: parts.files,
           tools: [],
           interrupted: data.interrupted === true,
           time,
@@ -503,7 +507,8 @@ export function foldTranscript(entries, options = {}) {
   }
 
   const visible = nodes.slice(-limit)
-  return { nodes: visible, total: nodes.length, truncated: nodes.length > visible.length }
+  const total = synthetic + liveByAttempt.size
+  return { nodes: visible, total, truncated: total > visible.length }
 }
 
 // ---- right-sidebar dock list + archive helpers ---------------------------------
@@ -534,11 +539,12 @@ export function readArchivedIds(storage) {
 }
 
 export function writeArchivedIds(storage, ids) {
-  if (storage === null || storage === undefined || typeof storage.setItem !== 'function') return
+  if (storage === null || storage === undefined || typeof storage.setItem !== 'function') return false
   try {
     storage.setItem(ARCHIVED_STORAGE_KEY, JSON.stringify(normalizeArchivedIds(ids)))
+    return true
   } catch (_error) {
-    // A blocked quota only loses the local fallback, never the host snapshot.
+    return false
   }
 }
 
